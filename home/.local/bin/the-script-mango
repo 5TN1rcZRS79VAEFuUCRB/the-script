@@ -6,6 +6,7 @@
 #
 #   - the monitors, once: each at its best resolution and refresh rate, 125% on a laptop or 1440p
 #     monitor, 150% on 4K, written to ~/.config/mango/monitors.conf (edit it to change them)
+#   - the mouse and touchpad speed and acceleration GNOME had, once (~/.config/mango/input.conf)
 #   - X11 apps and games get the screen's real pixels (xwayland_ignore_scale) and the scale as a DPI
 #   - dark style for GTK apps, Adwaita cursor
 #   - the-script's wallpaper, once (Noctalia's settings change it afterwards)
@@ -22,6 +23,8 @@ mkdir -p "$STATE"
 
 # ---------------------------------------------------------------- monitors (first login)
 if [ ! -e "$MONITORS" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+	# Right after login the compositor may not answer yet: wait for it (up to 15 s).
+	for _ in $(seq 15); do wlr-randr >/dev/null 2>&1 && break; sleep 1; done
 	wlr-randr --json 2>/dev/null | python3 -c '
 import json, sys
 outs = [o for o in json.load(sys.stdin) if o.get("modes")]
@@ -30,15 +33,34 @@ lines = ["# Monitors, written once by the-script-mango at the first login. Edit 
 x = 0
 for o in sorted(outs, key=lambda o: (not o["name"].startswith("eDP"), o["name"])):
     best = max(o["modes"], key=lambda m: (m["width"] * m["height"], m["refresh"]))
-    w, h, hz = best["width"], best["height"], best["refresh"]
-    scale = 1.5 if w >= 3840 else 1.25 if w >= 2560 or o["name"].startswith("eDP") else 1.0
-    lines.append(f"monitor_rule=name:^{o[\"name\"]}$,width:{w},height:{h},refresh:{hz:.3f},x:{x},y:0,scale:{scale}")
+    w, h, hz, name = best["width"], best["height"], best["refresh"], o["name"]
+    scale = 1.5 if w >= 3840 else 1.25 if w >= 2560 or name.startswith("eDP") else 1.0
+    lines.append(f"monitor_rule=name:^{name}$,width:{w},height:{h},refresh:{hz:.3f},x:{x},y:0,scale:{scale}")
     x += int(w / scale)
 print("\n".join(lines))
 ' > "$MONITORS.tmp" && grep -q '^monitor_rule' "$MONITORS.tmp" && mv "$MONITORS.tmp" "$MONITORS" \
 		|| { rm -f "$MONITORS.tmp"; echo "the-script-mango: could not read the monitors; scale left at 100%" >&2; }
 	# mango reloads its config when a sourced file changes; this makes sure.
 	[ -e "$MONITORS" ] && mmsg dispatch reload_config >/dev/null 2>&1
+fi
+
+# ---------------------------------------------------------------- mouse and touchpad (first login)
+# The pointer speed and acceleration GNOME had (still in its settings database), carried over once to
+# ~/.config/mango/input.conf; edit that file to change them.
+INPUT="$HOME/.config/mango/input.conf"
+if [ ! -e "$INPUT" ]; then
+	g() { gsettings get "org.gnome.desktop.peripherals.$1" "$2" 2>/dev/null | tr -d "'"; }
+	prof() { case $1 in flat) echo 1 ;; *) echo 2 ;; esac; }   # libinput: 1 flat (no acceleration), 2 adaptive
+	ms=$(g mouse speed); mp=$(g mouse accel-profile); ts=$(g touchpad speed)
+	{
+		echo "# Mouse and touchpad, carried over from GNOME once by the-script-mango. Edit freely."
+		echo "# accel_profile: 1 flat (no acceleration), 2 adaptive. accel_speed: -1.0 (slow) to 1.0 (fast)."
+		echo "mouse_accel_profile=$(prof "${mp:-flat}")"
+		echo "mouse_accel_speed=${ms:-0}"
+		echo "trackpad_accel_profile=2"
+		echo "trackpad_accel_speed=${ts:-0}"
+	} > "$INPUT"
+	mmsg dispatch reload_config >/dev/null 2>&1
 fi
 
 # X11 apps (games, Steam) see the real pixels; text and buttons follow the largest scale through Xft.dpi.

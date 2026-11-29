@@ -380,6 +380,10 @@ fi
 
 # ---------------------------------------------------------------- dotfiles + scripts
 say "Installing config files and scripts into $HOME"
+# Noctalia is restarted below only when its service file changes: a restart hides the bar for a moment,
+# and every window on screen resizes into the space and back.
+NOCTALIA_CHANGED=0
+cmp -s home/.config/systemd/user/noctalia.service "$HOME/.config/systemd/user/noctalia.service" || NOCTALIA_CHANGED=1
 while IFS= read -r -d '' f; do
 	place "$f" "$HOME/${f#home/}"
 done < <(find home -type f -print0)
@@ -399,7 +403,9 @@ say "Mango and Noctalia"
 systemctl --user enable noctalia.service >/dev/null 2>&1 || warn "could not enable noctalia.service"
 if [ -n "${MANGO_INSTANCE_SIGNATURE:-}" ]; then
 	"$HOME/.local/bin/the-script-mango" || warn "could not apply the desktop settings; they apply at the next login"
-	systemctl --user restart noctalia.service || warn "could not restart Noctalia"
+	if [ "$NOCTALIA_CHANGED" -eq 1 ]; then
+		systemctl --user restart noctalia.service || warn "could not restart Noctalia"
+	fi
 fi
 
 # mouse-dpi reads the DPI from a Razer or Endgame Gear mouse through this udev rule.

@@ -11,3 +11,19 @@ radius_top_left = 0
 radius_top_right = 0
 radius_bottom_left = 0
 radius_bottom_right = 0
+
+[theme]
+# Colors made from the wallpaper (they follow it when you change it) for the bar, panels and lock screen,
+# and for the apps listed below
+source = "wallpaper"
+wallpaper_scheme = "faithful"
+mode = "dark"
+# the terminal's red, green, yellow and so on stay recognisable
+terminal_colors = "standard"
+
+[theme.templates]
+builtin_ids = ["foot", "gtk3", "gtk4", "mango", "qt"]
+
+[shell.greeter_sync]
+# the login screen follows the wallpaper and colors too
+auto_sync = true

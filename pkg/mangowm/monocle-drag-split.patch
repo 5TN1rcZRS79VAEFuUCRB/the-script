@@ -6,6 +6,10 @@ the screen takes that half, and the window used before it takes the other half. 
 both are full size again. Switching to either half (Alt+Tab, click) raises both; a third window still
 opens full size over them, and a half goes back to full size when its partner closes.
 
+A fullscreen window stays above everything only while it is the one used last: Alt+Tab puts it behind
+the window switched to, and it is still fullscreen on the way back (stock mango kept it on top, so
+switching away changed nothing on screen).
+
 Also handles xdg_toplevel.move (title bars of client-side decorated apps: GTK, Firefox), which mango
 ignored, so title bars can be dragged at all.
 
@@ -202,3 +206,91 @@ diff -ruN a/src/manage/client.c b/src/manage/client.c
  		client_raise_group(c);
  		client_raise_tab(c);
  	}
+@@ -3092,6 +3142,26 @@
+ 			arrange(server.selected_monitor, false, false);
+ 		}
+ 
++		/* a fullscreen window moves behind or back in front, then the
++		 * focused window (and its other half) comes up on top */
++		if (is_monocle_layout(c->mon)) {
++			Client *fc = NULL;
++			bool moved = false;
++			wl_list_for_each(fc, &server.clients, link) {
++				if (fc->mon == c->mon && fc->isfullscreen &&
++					VISIBLEON(fc, c->mon)) {
++					client_sync_layer(fc);
++					moved = true;
++				}
++			}
++			if (moved && lift) {
++				Client *partner = client_snap_partner(c);
++				if (partner)
++					client_raise_group(partner);
++				client_raise_group(c);
++			}
++		}
++
+ 		// change border color
+ 		c->isurgent = 0;
+ 	}
+@@ -4437,38 +4507,55 @@
+ 	wlr_scene_node_set_enabled(&c->jump_label_node->scene->node, false);
+ }
+ 
++/* monocle: a fullscreen window stays above everything only while it is the one
++ * used last. Switching away (Alt+Tab) puts it behind the other windows, still
++ * fullscreen when you come back. */
++static bool client_fullscreen_covered(Client *c) {
++	Client *o = NULL;
++
++	if (!c->isfullscreen || !c->mon || !is_monocle_layout(c->mon))
++		return false;
++
++	wl_list_for_each(o, &server.focus_stack, flink) {
++		if (VISIBLEON(o, c->mon) && !o->iskilling && !client_is_unmanaged(o))
++			return o != c;
++	}
++	return false;
++}
++
+ // scene layer a client belongs to; only clients actually tagged with tag 0
+ // belong to the special layers
+ uint32_t client_target_layer(Client *c) {
+ 	bool special_overlay = (c->tags & TAG0_MASK);
++	bool fs = c->isfullscreen && !client_fullscreen_covered(c);
+ 
+ 	if (c->isoverlay)
+ 		return special_overlay ? LyrSpecialOverlay : LyrOverlay;
+ 
+ 	if (config.float_full_to_top) {
+ 		if (special_overlay)
+-			return c->isfloating || c->isfullscreen ? LyrTop
++			return c->isfloating || fs ? LyrTop
+ 				   : c->ismaximizescreen			? LyrSpecialMaximize
+ 													: LyrSpecialTile;
+ 
+ 		if (is_special_active(c->mon))
+-			return c->isfullscreen		 ? LyrFullscreen
++			return fs		 ? LyrFullscreen
+ 				   : c->isfloating		 ? LyrFloat
+ 				   : c->ismaximizescreen ? LyrMaximize
+ 										 : LyrTile;
+ 
+-		return c->isfloating || c->isfullscreen ? LyrTop
++		return c->isfloating || fs ? LyrTop
+ 			   : c->ismaximizescreen			? LyrMaximize
+ 												: LyrTile;
+ 	}
+ 
+ 	if (special_overlay)
+-		return c->isfullscreen		 ? LyrSpecialFullscreen
++		return fs		 ? LyrSpecialFullscreen
+ 			   : c->isfloating		 ? LyrSpecialFloat
+ 			   : c->ismaximizescreen ? LyrSpecialMaximize
+ 									 : LyrSpecialTile;
+ 
+-	return c->isfullscreen		 ? LyrFullscreen
++	return fs		 ? LyrFullscreen
+ 		   : c->isfloating		 ? LyrFloat
+ 		   : c->ismaximizescreen ? LyrMaximize
+ 								 : LyrTile;

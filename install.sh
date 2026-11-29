@@ -325,9 +325,8 @@ sudo rm -f /etc/greetd/lxqt-session
 retire "$HOME"/.config/{hypr,quickshell,mako} "$HOME/.local/share/the-script-plugins" \
 	"$HOME"/.local/bin/{the-script-session,the-script-displays,the-script-login,todo-pick} \
 	"$HOME/.config/systemd/user/the-script-session.target" "$HOME/.cache/the-script/noctalia-colors.json"
-retire "$HOME/.config/qt6ct"
 mapfile -t HYPR_PKGS < <(pacman -Qq hyprland hyprland-guiutils hyprpm quickshell xdg-desktop-portal-hyprland \
-	hyprpolkitagent hypridle hyprlock mako greetd-tuigreet thunar mousepad imv pavucontrol qt6ct \
+	hyprpolkitagent hypridle hyprlock mako greetd-tuigreet thunar mousepad imv pavucontrol \
 	xorg-xrandr xorg-xdpyinfo blueman network-manager-applet 2>/dev/null || true)
 mapfile -t HYPR_PKGS < <(not_listed "${HYPR_PKGS[@]}")
 if [ ${#HYPR_PKGS[@]} -gt 0 ] && ! pgrep -x Hyprland >/dev/null; then
@@ -383,6 +382,22 @@ say "Installing config files and scripts into $HOME"
 # and every window on screen resizes into the space and back.
 NOCTALIA_CHANGED=0
 cmp -s home/.config/systemd/user/noctalia.service "$HOME/.config/systemd/user/noctalia.service" || NOCTALIA_CHANGED=1
+# Color files Noctalia writes from the wallpaper: mango's and foot's configs include them, so they exist
+# (empty until Noctalia fills them) before those configs are placed.
+for f in .config/mango/noctalia.conf .config/foot/themes/noctalia; do
+	[ -e "$HOME/$f" ] || install -Dm644 /dev/null "$HOME/$f"
+done
+# qt5ct and qt6ct use Noctalia's colors. Written once per machine (an older desktop's settings go to the
+# backup folder); after that their own settings windows are yours.
+for v in qt5ct qt6ct; do
+	conf="$HOME/.config/$v/$v.conf"
+	[ -e "$HOME/.local/state/the-script-$v" ] && continue
+	mkdir -p "$HOME/.local/state" && touch "$HOME/.local/state/the-script-$v"
+	[ -e "$conf" ] && { mkdir -p "$BACKUP/.config/$v" && cp -a "$conf" "$BACKUP/.config/$v/"; }
+	mkdir -p "${conf%/*}"
+	printf '[Appearance]\ncolor_scheme_path=%s/.config/%s/colors/noctalia.conf\ncustom_palette=true\nicon_theme=Adwaita\nstyle=Fusion\n' \
+		"$HOME" "$v" > "$conf"
+done
 while IFS= read -r -d '' f; do
 	place "$f" "$HOME/${f#home/}"
 done < <(find home -type f -print0)
@@ -437,6 +452,12 @@ EOF
 	# The greeter's own setup, once: a pam_systemd line for greetd and its settings in /var/lib/noctalia-greeter.
 	if ! sudo test -e /var/lib/noctalia-greeter/greeter.toml; then
 		sudo /usr/share/noctalia-greeter/setup_greeter_system.sh >/dev/null || warn "could not set up the Noctalia greeter"
+	fi
+	# Noctalia may copy the wallpaper and colors to the login screen without asking for the password
+	# each time (a polkit rule for exactly that).
+	if sudo noctalia-greeter passwordless-sync status "$(id -un)" 2>/dev/null | grep -q ': not enabled'; then
+		sudo noctalia-greeter passwordless-sync enable "$(id -un)" >/dev/null \
+			|| warn "the login screen's colors will ask for your password to update"
 	fi
 	if ! systemctl is-enabled -q greetd 2>/dev/null; then
 		sudo systemctl enable --force greetd || warn "could not enable greetd; run: sudo systemctl enable --force greetd"

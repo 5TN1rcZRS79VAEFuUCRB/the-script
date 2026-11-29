@@ -24,6 +24,9 @@ loupe                     # image viewer
 adwaita-icon-theme
 adwaita-cursors
 adwaita-fonts
+adw-gtk-theme             # GTK 3 apps in libadwaita's look, so they take the wallpaper's colors
+qt6ct                     # Qt 6 apps take the wallpaper's colors
+qt5ct                     # the same for Qt 5 apps
 wl-clipboard              # wl-copy/wl-paste: Claude Code's Ctrl+V
 git
 

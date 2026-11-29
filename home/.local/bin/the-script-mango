@@ -8,7 +8,7 @@
 #     monitor, 150% on 4K, written to ~/.config/mango/monitors.conf (edit it to change them)
 #   - the mouse and touchpad speed and acceleration GNOME had, once (~/.config/mango/input.conf)
 #   - X11 apps and games get the screen's real pixels (xwayland_ignore_scale) and the scale as a DPI
-#   - dark style for GTK apps, Adwaita cursor
+#   - dark style for GTK apps, Adwaita cursor (their colors come from the wallpaper through Noctalia)
 #   - the-script's wallpaper, once (Noctalia's settings change it afterwards)
 #   - Steam's overlay follows the display scale (steam-overlay-scale)
 #   - your Firefox profile copied into LibreWolf, if install.sh could not do it with a browser open
@@ -73,7 +73,8 @@ put() { # schema key value: only if it differs
 	[ "$(gsettings get "$1" "$2" 2>/dev/null)" = "$3" ] || gsettings set "$1" "$2" "$3"
 }
 put org.gnome.desktop.interface color-scheme "'prefer-dark'"
-put org.gnome.desktop.interface gtk-theme "'Adwaita-dark'"
+# adw-gtk3: GTK 3 apps with libadwaita's look, so both take the wallpaper's colors
+put org.gnome.desktop.interface gtk-theme "'adw-gtk3-dark'"
 put org.gnome.desktop.interface icon-theme "'Adwaita'"
 put org.gnome.desktop.interface cursor-theme "'Adwaita'"
 put org.gnome.desktop.interface cursor-size 24

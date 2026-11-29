@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# the-script: recreates this desktop (GNOME, kept plain and set up for games) on an Arch Linux
-# machine. Run as your normal user (it calls sudo where it needs root):  ./install.sh
+# the-script: recreates this desktop (MangoWC with the Noctalia shell, set up for games) on an Arch
+# Linux machine. Run as your normal user (it calls sudo where it needs root):  ./install.sh
 # Safe to re-run; anything it would overwrite is backed up first.
 
 set -euo pipefail
@@ -99,6 +99,8 @@ sudo test -e "$SUDOERS" && sudo rm -f /etc/sudoers.d/10-niri-update
 
 # ---------------------------------------------------------------- packages
 listed() { sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$1" | grep -v '^$'; }
+# Of the packages named, those packages.txt does not list (an old desktop's leftovers never take one of ours).
+not_listed() { local l p; l=$(listed packages.txt); for p in "$@"; do grep -qx "$p" <<<"$l" || echo "$p"; done; }
 # Of the packages named, those nothing else installed still needs (safe to remove together).
 unneeded() {
 	[ $# -gt 0 ] || return 0
@@ -205,14 +207,14 @@ fi
 
 # ---------------------------------------------------------------- leftovers from the first GNOME
 # the-script was GNOME once before, with a ThinkPad look (gray folders, red accent, square title bars for
-# KeePassXC and OBS through X11). Those leftovers go; GNOME itself is the desktop.
+# KeePassXC and OBS through X11). Those leftovers go.
 retire "$HOME"/.local/share/applications/{org.keepassxc.KeePassXC,com.obsproject.Studio}.desktop \
 	"$HOME"/.local/share/backgrounds/{arch.svg,thinkpad.svg,thinkpad-20-dark.png,thinkpad-20-light.png}
 rm -rf "$HOME/.local/share/icons/Adwaita-ThinkPad"   # made by install.sh, not yours
 for f in "$HOME"/.config/gtk-{3,4}.0/gtk.css; do
 	grep -q 'ThinkPad' "$f" 2>/dev/null && retire "$f"
 done
-rm -f "$HOME"/.local/state/the-script-{gnome-first-run,gnome-librewolf-dash,gnome-app-folders,gnome-app-folders-3,kde-pending,remove-gnome}
+rm -f "$HOME"/.local/state/the-script-{gnome-first-run,gnome-librewolf-dash,gnome-app-folders,gnome-app-folders-3,kde-pending}
 sudo rm -f /etc/udev/rules.d/70-dwm-mouse-dpi.rules
 systemctl --user disable --now display-wake.service >/dev/null 2>&1 || true
 retire "$HOME/.local/bin/display-wake" "$HOME/.config/systemd/user/display-wake.service"
@@ -221,7 +223,7 @@ retire "$HOME/.local/bin/display-wake" "$HOME/.config/systemd/user/display-wake.
 # the-script was KDE Plasma before LXQt. Its login script, taskbar widget and settings files go now (a
 # running Plasma keeps what it loaded until you log out). Plasma's own packages, SDDM and other desktops'
 # leftovers (openbox, the X server from the dwm days) are removed by a run with no Plasma running:
-# the-script-gnome starts one at the first GNOME login. SDDM goes once it isn't the login screen in use
+# the-script-mango starts one at the first Mango login. SDDM goes once it isn't the login screen in use
 # (after a restart into GDM). Settings of the removed apps in ~/.config stay, unused.
 retire "$HOME/.local/bin/the-script-plasma" "$HOME/.config/autostart/the-script-plasma.desktop" \
 	"$HOME/.local/share/plasma/plasmoids/local.todo" "$HOME/.local/share/plasma/plasmoids/local.niritodo" \
@@ -241,8 +243,9 @@ mapfile -t KDE_PKGS < <({ pacman -Qgq plasma kde-applications 2>/dev/null
 		xorg-server xorg-xinit xf86-video-amdgpu xf86-video-ati xf86-video-intel xf86-video-nouveau \
 		xf86-video-vesa xf86-video-fbdev xf86-input-libinput xf86-input-evdev
 	systemctl is-active -q sddm 2>/dev/null || echo sddm; } | sort -u | xargs -r pacman -Qq 2>/dev/null || true)
+mapfile -t KDE_PKGS < <(not_listed "${KDE_PKGS[@]}")
 if [ ${#KDE_PKGS[@]} -gt 0 ] && pgrep -x plasmashell >/dev/null; then
-	say "Plasma is running: it is removed after you log into GNOME"
+	say "Plasma is running: it is removed after you log into Mango"
 	mkdir -p "${KDE_PENDING%/*}" && touch "$KDE_PENDING"
 elif [ ${#KDE_PKGS[@]} -gt 0 ]; then
 	say "Removing Plasma, SDDM and other desktops' leftovers"
@@ -273,7 +276,7 @@ if ! pacman -Qq plasma-workspace >/dev/null 2>&1; then
 		"$HOME"/.config/{katerc,katevirc,kcminputrc,kconf_updaterc,KDE,kded5rc,kded6rc,kdedefaults,kdeglobals,kde-mimeapps.list} \
 		"$HOME"/.config/{kglobalshortcutsrc,konsolerc,konsolesshconfig,krunnerrc,kscreenlockerrc,ksmserverrc,ktimezonedrc} \
 		"$HOME"/.config/{kuriikwsfilterrc,kwalletrc,kwinrc,kwinrulesrc,plasma-localerc,plasmanotifyrc,plasmaparc,plasmashellrc} \
-		"$HOME"/.config/{powerdevilrc,spectaclerc,xsettingsd,session,Kvantum,niri,foot,kxkbrc,ksplashrc,gtkrc,gtkrc-2.0} \
+		"$HOME"/.config/{powerdevilrc,spectaclerc,xsettingsd,session,Kvantum,niri,kxkbrc,ksplashrc,gtkrc,gtkrc-2.0} \
 		"$HOME"/.config/plasma-*-appletsrc "$HOME/.gtkrc-2.0" \
 		"$HOME"/.local/share/{baloo,color-schemes,dolphin,kactivitymanagerd,kate,klipper,konsole,krunnerstaterc,kwalletd} \
 		"$HOME"/.local/share/{plasma,sddm,kxmlgui5,knewstuff3,niri}
@@ -284,7 +287,7 @@ fi
 # the-script was LXQt on labwc (the ClassicDark look) before Hyprland. Its scripts, themes and autostart
 # entries go now (a running LXQt keeps what it loaded until you log out). LXQt's packages, labwc (with
 # the-script's patched builds of them) and their apps are removed by a run with no LXQt running:
-# the-script-gnome starts one at the first GNOME login. Their settings move to the backup folder then.
+# the-script-mango starts one at the first Mango login. Their settings move to the backup folder then.
 retire "$HOME"/.local/bin/{the-script-lxqt,start-menu-prime,audio-menu,audio-status,battery-text,todo-count,todo-menu} \
 	"$HOME"/.config/autostart/{the-script-lxqt,steam-overlay-scale}.desktop \
 	"$HOME/.local/share/themes/ClassicDark" "$HOME/.local/share/lxqt/themes/ClassicDark"
@@ -296,8 +299,9 @@ mapfile -t LXQT_PKGS < <({ pacman -Qgq lxqt 2>/dev/null
 		xdg-desktop-portal-lxqt xdg-desktop-portal-wlr pcmanfm-qt qterminal featherpad lximage-qt pavucontrol-qt \
 		mate-icon-theme swaybg swaylock wtype wlrctl
 	} | sort -u | xargs -r pacman -Qq 2>/dev/null || true)
+mapfile -t LXQT_PKGS < <(not_listed "${LXQT_PKGS[@]}")
 if [ ${#LXQT_PKGS[@]} -gt 0 ] && pgrep -x lxqt-session >/dev/null; then
-	say "LXQt is running: it is removed after you log into GNOME"
+	say "LXQt is running: it is removed after you log into Mango"
 	mkdir -p "${LXQT_PENDING%/*}" && touch "$LXQT_PENDING"
 elif [ ${#LXQT_PKGS[@]} -gt 0 ]; then
 	say "Removing LXQt and labwc"
@@ -317,42 +321,61 @@ sudo rm -f /etc/greetd/lxqt-session
 
 # ---------------------------------------------------------------- leftovers from Hyprland
 # the-script was Hyprland with Noctalia and its own Super overview (Quickshell) before GNOME. Its
-# settings and scripts go now (a running Hyprland keeps what it loaded until you log out). Hyprland,
-# Noctalia, greetd and the apps only it used are removed by a run with no Hyprland running:
-# the-script-gnome starts one at the first GNOME login.
-retire "$HOME"/.config/{hypr,quickshell,noctalia,mako} "$HOME/.local/share/the-script-plugins" \
+# settings and scripts go (Noctalia, greetd and foot are part of the Mango desktop again, so they stay).
+retire "$HOME"/.config/{hypr,quickshell,mako} "$HOME/.local/share/the-script-plugins" \
 	"$HOME"/.local/bin/{the-script-session,the-script-displays,the-script-login,todo-pick} \
 	"$HOME/.config/systemd/user/the-script-session.target" "$HOME/.cache/the-script/noctalia-colors.json"
-# Hyprland's own GTK and Qt settings files; GNOME sets these itself.
-for f in "$HOME"/.config/gtk-{3,4}.0/settings.ini; do
-	grep -q 'gtk-application-prefer-dark-theme=1' "$f" 2>/dev/null && retire "$f"
-done
 retire "$HOME/.config/qt6ct"
-grep -q 'the-script' "$HOME/.config/foot/foot.ini" 2>/dev/null && retire "$HOME/.config/foot/foot.ini"
-HYPR_PENDING="$HOME/.local/state/the-script-remove-hyprland"
-mapfile -t HYPR_PKGS < <(pacman -Qq hyprland hyprland-guiutils hyprpm noctalia quickshell xdg-desktop-portal-hyprland \
-	hyprpolkitagent hypridle hyprlock mako greetd greetd-tuigreet greetd-agreety foot thunar mousepad imv pavucontrol qt6ct \
-	wlr-randr grim slurp xorg-xrandr xorg-xdpyinfo blueman network-manager-applet 2>/dev/null || true)
-if [ ${#HYPR_PKGS[@]} -gt 0 ] && pgrep -x Hyprland >/dev/null; then
-	say "Hyprland is running: it is removed after you log into GNOME"
-	mkdir -p "${HYPR_PENDING%/*}" && touch "$HYPR_PENDING"
-elif [ ${#HYPR_PKGS[@]} -gt 0 ]; then
-	say "Removing Hyprland, Noctalia and greetd"
-	mapfile -t keep < <(pacman -Qq $(listed packages.txt) 2>/dev/null || true)
-	[ ${#keep[@]} -eq 0 ] || sudo pacman -D -q --asexplicit "${keep[@]}" >/dev/null
+mapfile -t HYPR_PKGS < <(pacman -Qq hyprland hyprland-guiutils hyprpm quickshell xdg-desktop-portal-hyprland \
+	hyprpolkitagent hypridle hyprlock mako greetd-tuigreet thunar mousepad imv pavucontrol qt6ct \
+	xorg-xrandr xorg-xdpyinfo blueman network-manager-applet 2>/dev/null || true)
+mapfile -t HYPR_PKGS < <(not_listed "${HYPR_PKGS[@]}")
+if [ ${#HYPR_PKGS[@]} -gt 0 ] && ! pgrep -x Hyprland >/dev/null; then
+	say "Removing Hyprland's leftovers"
 	mapfile -t HYPR_PKGS < <(unneeded "${HYPR_PKGS[@]}")
 	if [ ${#HYPR_PKGS[@]} -gt 0 ] && ! sudo pacman -Rs --noconfirm "${HYPR_PKGS[@]}"; then
 		warn "could not remove Hyprland; run: sudo pacman -Rs ${HYPR_PKGS[*]}"
-		notify-send -u critical "the-script: Hyprland was not removed" "Run: sudo pacman -Rs ${HYPR_PKGS[*]}" 2>/dev/null || true
 	fi
-	rm -f "$HYPR_PENDING"
-	# Their tray icons (GNOME has Bluetooth and Wi-Fi in its own menu) go now, not at the next login.
-	pkill -f '^/usr/bin/python /usr/bin/blueman-' 2>/dev/null || true
-	pkill -x nm-applet 2>/dev/null || true
-	pacman -Qq greetd >/dev/null 2>&1 || sudo rm -rf /etc/greetd
-	retire "$HOME"/.config/autostart/{blueman,nm-applet}.desktop
-	retire "$HOME/.local/state/noctalia" "$HOME/.cache/noctalia" "$HOME/.cache/quickshell.log" \
-		"$HOME/.cache/the-script-session.log" "$HOME/.cache/hyprland-session.log"
+fi
+rm -f "$HOME/.local/state/the-script-remove-hyprland"
+
+# ---------------------------------------------------------------- leftovers from GNOME
+# the-script was GNOME (plain, with a to-do list on the top bar) before Mango. Its scripts, extensions and
+# the to-do list go now; a running GNOME keeps what it loaded until you log out. School work is on the
+# school calendar (on arch-server) instead. The to-do data in ~/.local/share/dwm-todo stays, unused.
+pkill -f '/\.local/bin/todo daemon' 2>/dev/null || true
+systemctl --user disable --now display-wake.service >/dev/null 2>&1 || true
+retire "$HOME"/.local/bin/{the-script-gnome,todo,todo-bar,display-wake} \
+	"$HOME"/.config/autostart/{the-script-gnome,todo}.desktop \
+	"$HOME/.config/systemd/user/display-wake.service" \
+	"$HOME/.local/share/Anki2/addons21/todo" \
+	"$HOME"/.local/share/gnome-shell/extensions/{plain,todo,volume-percent}@the-script \
+	"$HOME/.local/share/dbus-1/services/org.gnome.Settings.service"
+rm -f "$HOME"/.local/state/the-script-gnome-* "${XDG_RUNTIME_DIR:-/nonexistent}"/todo-*
+sudo rm -f /usr/local/libexec/settings-pointer-speed
+rm -rf "$HOME"/.cache/the-script-build-*   # the patched mutter's build folders
+# GNOME itself, GDM and the patched mutter. Not while GNOME is running: then after the first Mango login
+# (the-script-mango runs this installer again).
+GNOME_PENDING="$HOME/.local/state/the-script-remove-gnome"
+mapfile -t GNOME_PKGS < <(pacman -Qq gnome-shell gdm mutter mutter-debug mutter-devkit mutter-docs gnome-session \
+	gnome-control-center gnome-settings-daemon xdg-desktop-portal-gnome gnome-shell-extension-appindicator \
+	gnome-console gnome-shell-extensions 2>/dev/null || true)
+mapfile -t GNOME_PKGS < <(not_listed "${GNOME_PKGS[@]}")
+if [ ${#GNOME_PKGS[@]} -gt 0 ] && pgrep -x gnome-shell >/dev/null; then
+	say "GNOME is running: it is removed after you log into Mango"
+	mkdir -p "${GNOME_PENDING%/*}" && touch "$GNOME_PENDING"
+elif [ ${#GNOME_PKGS[@]} -gt 0 ]; then
+	say "Removing GNOME and GDM"
+	mapfile -t keep < <(pacman -Qq $(listed packages.txt) 2>/dev/null || true)
+	[ ${#keep[@]} -eq 0 ] || sudo pacman -D -q --asexplicit "${keep[@]}" >/dev/null
+	mapfile -t GNOME_PKGS < <(unneeded "${GNOME_PKGS[@]}")
+	if [ ${#GNOME_PKGS[@]} -gt 0 ] && ! sudo pacman -Rs --noconfirm "${GNOME_PKGS[@]}"; then
+		warn "could not remove GNOME; run: sudo pacman -Rs ${GNOME_PKGS[*]}"
+		notify-send -u critical "the-script: GNOME was not removed" "Run: sudo pacman -Rs ${GNOME_PKGS[*]}" 2>/dev/null || true
+	fi
+	pacman -Qq gdm >/dev/null 2>&1 || sudo rm -f /etc/dconf/db/gdm.d/90-the-script-no-suspend /etc/dconf/profile/gdm
+	rm -f "$GNOME_PENDING"
+	retire "$HOME/.local/share/gnome-shell" "$HOME/.config/monitors.xml"
 fi
 
 # ---------------------------------------------------------------- dotfiles + scripts
@@ -362,71 +385,61 @@ while IFS= read -r -d '' f; do
 done < <(find home -type f -print0)
 systemctl --user daemon-reload 2>/dev/null || true
 
-# The todo daemon outlives a logout, so a running one would keep the old code: restart it. The
-# autostart entry at the next login then finds it running. niri-todo is its name from niri-script.
-was_running=0
-for d in '/\.local/bin/todo daemon' '/\.local/bin/niri-todo daemon'; do
-	if pkill -f "$d"; then
-		was_running=1
-		for _ in $(seq 50); do pgrep -f "$d" >/dev/null || break; sleep 0.1; done
-	fi
-done
-[ "$was_running" -eq 0 ] || systemd-run --user --collect -q "$HOME/.local/bin/todo" daemon \
-	|| warn "could not restart the todo daemon; run: todo daemon &"
-
 # Black hole wallpapers the-script set for a few minutes.
 rm -f "$HOME"/.local/share/wallpapers/{black-hole,nasa-black-hole}.png
 
-# Plasma's GTK settings (Breeze title-bar buttons, a Breeze settings.ini) override GNOME's look.
+# Plasma's GTK settings (Breeze title-bar buttons, a Breeze settings.ini) override the dark Adwaita look.
 retire "$HOME"/.config/gtk-{3,4}.0/{window_decorations.css,assets,settings.ini}
 
-# ---------------------------------------------------------------- GNOME
-# The settings themselves (dark style, one workspace, Alt+Tab, the extensions, the display scale) are in
-# the-script-gnome, which also runs at every login: gsettings needs the session bus.
-say "GNOME: the extensions and settings"
-glib-compile-schemas "$HOME/.local/share/gnome-shell/extensions/todo@the-script/schemas" \
-	|| warn "could not compile the to-do extension's settings; Super+T will not open it"
-if [ "${XDG_CURRENT_DESKTOP:-}" = GNOME ]; then
-	"$HOME/.local/bin/the-script-gnome" || warn "could not apply the GNOME settings; they apply at the next login"
+# ---------------------------------------------------------------- Mango + Noctalia
+# Mango's settings are ~/.config/mango/config.conf (keys at the top); the-script-mango runs at every login
+# (monitors on the first one, dark style, wallpaper). Noctalia is a user service that mango-session.target
+# (which mango starts itself) pulls in.
+say "Mango and Noctalia"
+systemctl --user enable noctalia.service >/dev/null 2>&1 || warn "could not enable noctalia.service"
+if [ -n "${MANGO_INSTANCE_SIGNATURE:-}" ]; then
+	"$HOME/.local/bin/the-script-mango" || warn "could not apply the desktop settings; they apply at the next login"
+	systemctl --user restart noctalia.service || warn "could not restart Noctalia"
 fi
 
-# Settings' pointer speed sliders show their value, and the mouse's DPI under them:
-# ~/.local/share/dbus-1/services/org.gnome.Settings.service starts Settings through
-# settings-pointer-speed. The udev rule lets it read the DPI from a Razer or Endgame Gear mouse.
-sudo_place usr/local/libexec/settings-pointer-speed /usr/local/libexec/settings-pointer-speed
+# mouse-dpi reads the DPI from a Razer or Endgame Gear mouse through this udev rule.
 sudo_place etc/udev/rules.d/70-mouse-dpi.rules /etc/udev/rules.d/70-mouse-dpi.rules
 sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=hidraw \
-	|| warn "could not reload udev rules; the DPI shows after a reboot"
-# The session bus reads service files at its start; this picks up the Settings one now.
-gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus -m org.freedesktop.DBus.ReloadConfig \
-	>/dev/null 2>&1 || true
+	|| warn "could not reload udev rules; mouse-dpi reads the DPI after a reboot"
 
-# GNOME's compositor (mutter) patched so X11 apps and games through Proton get the screen's real pixels
-# at 125% and 150%, not a bigger made-up screen that is then shrunk (pkg/mutter). the-script-update
-# rebuilds it after an Arch update replaces it with the stock one.
-if [ "$DO_PACKAGES" -eq 1 ]; then
-	say "GNOME: the patched mutter, for games at fractional scales (about 10 minutes when it builds)"
-	./pkg/build-patched.sh || warn "could not build the patched mutter; run: $PWD/pkg/build-patched.sh"
+# The login screen: greetd with Noctalia's greeter. It takes over at the next boot; a running session is
+# left alone. --force replaces the display-manager link GDM (or SDDM) holds.
+say "Login screen: greetd with the Noctalia greeter"
+if command -v noctalia-greeter-session >/dev/null; then
+	tmp=$(mktemp)
+	cat > "$tmp" <<'EOF'
+# From the-script: the Noctalia greeter, which starts the desktop you pick (Mango).
+[terminal]
+vt = 1
+
+[default_session]
+command = "/usr/bin/noctalia-greeter-session"
+user = "greeter"
+EOF
+	sudo_place "$tmp" /etc/greetd/config.toml
+	rm -f "$tmp"
+	# The greeter's own setup, once: a pam_systemd line for greetd and its settings in /var/lib/noctalia-greeter.
+	if ! sudo test -e /var/lib/noctalia-greeter/greeter.toml; then
+		sudo /usr/share/noctalia-greeter/setup_greeter_system.sh >/dev/null || warn "could not set up the Noctalia greeter"
+	fi
+	if ! systemctl is-enabled -q greetd 2>/dev/null; then
+		sudo systemctl enable --force greetd || warn "could not enable greetd; run: sudo systemctl enable --force greetd"
+	fi
+else
+	warn "noctalia-greeter is not installed; the login screen is unchanged"
 fi
 
-# The login screen. GDM takes over at the next boot; a running session is left alone. --force replaces
-# the display-manager link another one (greetd, SDDM) holds.
-say "Login screen: GDM"
-if ! systemctl is-enabled -q gdm 2>/dev/null; then
-	sudo systemctl enable --force gdm || warn "could not enable GDM; run: sudo systemctl enable --force gdm"
-fi
-
-# arch-server is a server: it never suspends. GNOME suspends an idle computer after 15 minutes, and so
-# does GDM's login screen, which is what arch-server shows most of the time. Masking the sleep targets
-# stops every suspend and hibernate, whoever asks; the settings below stop GDM (here) and GNOME
-# (the-script-gnome) from trying. Undo: sudo systemctl unmask sleep.target suspend.target ...
+# arch-server is a server: it never suspends. Masking the sleep targets stops every suspend and
+# hibernate, whoever asks (Noctalia's idle settings included). Undo: sudo systemctl unmask sleep.target ...
 if [ "$(cat /etc/hostname)" = arch-server ]; then
 	say "arch-server: never suspend"
 	sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target \
 		suspend-then-hibernate.target >/dev/null 2>&1 || warn "could not turn off suspend"
-	sudo_place etc/dconf/profile/gdm /etc/dconf/profile/gdm
-	sudo_place etc/dconf/db/gdm.d/90-the-script-no-suspend /etc/dconf/db/gdm.d/90-the-script-no-suspend
-	sudo dconf update || warn "could not update the login screen's settings; run: sudo dconf update"
 fi
 
 # ---------------------------------------------------------------- LibreWolf
@@ -470,7 +483,7 @@ if command -v librewolf >/dev/null; then
 	sudo_place usr/local/libexec/librewolf-policies /usr/local/libexec/librewolf-policies
 	sudo_place etc/pacman.d/hooks/librewolf-policies.hook /etc/pacman.d/hooks/librewolf-policies.hook
 	sudo /usr/local/libexec/librewolf-policies || warn "could not write LibreWolf's policies"
-	# Links opened from other programs (todo, chat apps) go to LibreWolf, not another installed browser.
+	# Links opened from other programs (chat apps, the terminal) go to LibreWolf, not another installed browser.
 	{ xdg-settings set default-web-browser librewolf.desktop && xdg-mime default librewolf.desktop text/html; } \
 		|| warn "could not make LibreWolf the default browser; run: xdg-settings set default-web-browser librewolf.desktop"
 	echo "Violentmonkey will auto-install; if the userscript is not in it yet, open this in LibreWolf:"
@@ -583,14 +596,6 @@ say "Syncthing: start now and at every login"
 if command -v syncthing >/dev/null; then
 	systemctl --user enable --now syncthing \
 		|| warn "could not start syncthing; after logging in run: systemctl --user enable --now syncthing"
-	# The todo folder (ID dwm-school) still pointed at ~/.local/share/dwm-school on machines from before
-	# the rename to dwm-todo, so their todo state stopped syncing. Wait for Syncthing's API, then repoint it.
-	for _ in 1 2 3 4 5 6 7 8 9 10; do folders=$(syncthing cli config folders list 2>/dev/null) && break; sleep 1; done
-	if grep -qx dwm-school <<<"${folders:-}" \
-		&& [ "$(syncthing cli config folders dwm-school path get)" != "$HOME/.local/share/dwm-todo" ]; then
-		syncthing cli config folders dwm-school path set "$HOME/.local/share/dwm-todo" \
-			|| warn "could not point Syncthing's dwm-school folder at ~/.local/share/dwm-todo"
-	fi
 else
 	warn "syncthing is not installed; skipping"
 fi
@@ -614,19 +619,6 @@ retire "$HOME/.local/bin/presence" "$HOME/.config/systemd/user/presence.service"
 rm -rf "$HOME/.local/state/presence"
 if pacman -Qq swayidle >/dev/null 2>&1; then   # only presence used it
 	sudo pacman -Rs --noconfirm swayidle >/dev/null || warn "could not remove swayidle; run: sudo pacman -Rs swayidle"
-fi
-
-# ---------------------------------------------------------------- display wake
-# arch-server's Odyssey G8 (4K 240 Hz, DSC over DisplayPort, NVIDIA) can wake from a long sleep with no
-# signal; display-wake switches it to 60 Hz and back after every such wake. Only arch-server has it.
-if [ "$(cat /etc/hostname)" = arch-server ]; then
-	say "Display wake: bring the picture back after a long monitor sleep"
-	systemctl --user enable display-wake.service >/dev/null 2>&1 || warn "could not enable display-wake.service"
-	if [ -n "${WAYLAND_DISPLAY:-}" ] || systemctl --user -q is-active graphical-session.target 2>/dev/null; then
-		systemctl --user restart display-wake.service || warn "could not start display-wake; run: systemctl --user restart display-wake"
-	fi
-else
-	systemctl --user disable --now display-wake.service >/dev/null 2>&1 || true
 fi
 
 # ---------------------------------------------------------------- history cleaner
@@ -674,9 +666,7 @@ fi
 say "Steam overlay: follow the display scale"
 systemctl --user enable --now steam-overlay-scale.path \
 	|| warn "could not start steam-overlay-scale.path; after logging in run: systemctl --user enable --now steam-overlay-scale.path"
-if [ "${XDG_CURRENT_DESKTOP:-}" = GNOME ]; then   # the scale can only be read inside GNOME
-	"$HOME/.local/bin/steam-overlay-scale" || warn "could not patch Steam's overlay scale; run steam-overlay-scale to see why"
-fi
+"$HOME/.local/bin/steam-overlay-scale" || warn "could not patch Steam's overlay scale; run steam-overlay-scale to see why"
 
 # ---------------------------------------------------------------- OBS replay buffer (removed)
 # Desktops used to start OBS hidden at login with a replay buffer, saved by Alt+F10 (obs-clip). That
@@ -720,20 +710,25 @@ if [ ${#REPLACED[@]} -gt 0 ]; then
 	warn "these files differed from the repo and were replaced or removed (old copies in $BACKUP):"
 	printf '  ~/%s\n' "${REPLACED[@]}" >&2
 fi
-# Installed by the-script-update from an older desktop: say that a restart switches over.
-if { [ "$MIGRATED" -eq 1 ] || [ "$AERO" -eq 1 ] || [ -e "$HYPR_PENDING" ] || [ -e "$KDE_PENDING" ] || [ -e "$LXQT_PENDING" ]; } \
-	&& [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ "${XDG_CURRENT_DESKTOP:-}" != GNOME ]; then
-	notify-send -u critical "the-script is installed" "Restart to switch to GNOME." 2>/dev/null || true
+# The clone used to be called niri-script; it takes the repo's name (the updater follows the link).
+if [ "$(basename "$PWD")" = niri-script ] && [ ! -e "$(dirname "$PWD")/the-script" ]; then
+	mv "$PWD" "$(dirname "$PWD")/the-script" && ln -sfn "$(dirname "$PWD")/the-script" "$HOME/.local/share/the-script" \
+		&& echo "Moved this clone to $(dirname "$PWD")/the-script"
+fi
+# Installed by the-script-update from another desktop: say that a restart switches over.
+if { [ "$MIGRATED" -eq 1 ] || [ "$AERO" -eq 1 ] || [ -e "$GNOME_PENDING" ] || [ -e "$KDE_PENDING" ] || [ -e "$LXQT_PENDING" ]; } \
+	&& [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -z "${MANGO_INSTANCE_SIGNATURE:-}" ]; then
+	notify-send -u critical "the-script is installed" "Restart to switch to Mango (pick Mango on the login screen)." 2>/dev/null || true
 fi
 cat <<EOF
 
 Next steps:
-  1. Restart. GDM (GNOME's login screen) comes up; log in and you are in GNOME. Coming from Hyprland,
-     LXQt or Plasma, the first login removes it in the background (a notification says if that fails).
-  2. Tap Super for the overview (type to search, every open window), Alt+Tab to switch windows,
-     Super+T the to-do list. Drag a window to the top edge to maximize it, to a side for half the screen.
-  3. NVIDIA card? Install the driver yourself first (e.g. 'sudo pacman -S nvidia-open'),
+  1. Restart. The Noctalia login screen comes up; pick Mango and log in. Coming from GNOME (or an older
+     desktop), the first Mango login removes it in the background (a notification says if that fails).
+  2. Tap Super to search for apps, Alt+Tab to switch windows, Super+Enter a terminal, Super+B the
+     browser. Every key is listed at the top of ~/.config/mango/config.conf.
+  3. Monitors: the first login picks each one's best mode and a scale (125% laptop/1440p, 150% 4K);
+     change them in ~/.config/mango/monitors.conf. Games see the screen's real pixels at any scale.
+  4. NVIDIA card? Install the driver yourself first (e.g. 'sudo pacman -S nvidia-open'),
      since the right package depends on your GPU and kernel. It is not part of this repo.
-  4. Display scale: games see the screen's real pixels only at 100% or 200% (Settings > Displays);
-     make text bigger in Settings > Accessibility > Large Text instead of 125%/150%.
 EOF

@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+#
+# the-script-mango: desktop settings, run by MangoWC at every login (exec_once in
+# ~/.config/mango/config.conf) and by install.sh. Each step checks first, so a run where everything is
+# in place changes nothing.
+#
+#   - the monitors, once: each at its best resolution and refresh rate, 125% on a laptop or 1440p
+#     monitor, 150% on 4K, written to ~/.config/mango/monitors.conf (edit it to change them)
+#   - X11 apps and games get the screen's real pixels (xwayland_ignore_scale) and the scale as a DPI
+#   - dark style for GTK apps, Adwaita cursor
+#   - the-script's wallpaper, once (Noctalia's settings change it afterwards)
+#   - Steam's overlay follows the display scale (steam-overlay-scale)
+#   - your Firefox profile copied into LibreWolf, if install.sh could not do it with a browser open
+#   - once, on machines coming from GNOME (or an older desktop): the installer runs again now that the old
+#     desktop isn't running, to remove it
+
+set -uo pipefail
+
+STATE="$HOME/.local/state"
+MONITORS="$HOME/.config/mango/monitors.conf"
+mkdir -p "$STATE"
+
+# ---------------------------------------------------------------- monitors (first login)
+if [ ! -e "$MONITORS" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+	wlr-randr --json 2>/dev/null | python3 -c '
+import json, sys
+outs = [o for o in json.load(sys.stdin) if o.get("modes")]
+lines = ["# Monitors, written once by the-script-mango at the first login. Edit freely: mango reloads it.",
+         "# monitor_rule=name:^CONNECTOR$,width:W,height:H,refresh:HZ,x:X,y:Y,scale:S", ""]
+x = 0
+for o in sorted(outs, key=lambda o: (not o["name"].startswith("eDP"), o["name"])):
+    best = max(o["modes"], key=lambda m: (m["width"] * m["height"], m["refresh"]))
+    w, h, hz = best["width"], best["height"], best["refresh"]
+    scale = 1.5 if w >= 3840 else 1.25 if w >= 2560 or o["name"].startswith("eDP") else 1.0
+    lines.append(f"monitor_rule=name:^{o[\"name\"]}$,width:{w},height:{h},refresh:{hz:.3f},x:{x},y:0,scale:{scale}")
+    x += int(w / scale)
+print("\n".join(lines))
+' > "$MONITORS.tmp" && grep -q '^monitor_rule' "$MONITORS.tmp" && mv "$MONITORS.tmp" "$MONITORS" \
+		|| { rm -f "$MONITORS.tmp"; echo "the-script-mango: could not read the monitors; scale left at 100%" >&2; }
+	# mango reloads its config when a sourced file changes; this makes sure.
+	[ -e "$MONITORS" ] && mmsg dispatch reload_config >/dev/null 2>&1
+fi
+
+# X11 apps (games, Steam) see the real pixels; text and buttons follow the largest scale through Xft.dpi.
+scale=$(grep -o 'scale:[0-9.]*' "$MONITORS" 2>/dev/null | cut -d: -f2 | sort -n | tail -1)
+dpi=$(python3 -c "print(round(96 * ${scale:-1}))")
+echo "Xft.dpi: $dpi" | xrdb -merge 2>/dev/null || true
+
+# ---------------------------------------------------------------- look
+put() { # schema key value: only if it differs
+	[ "$(gsettings get "$1" "$2" 2>/dev/null)" = "$3" ] || gsettings set "$1" "$2" "$3"
+}
+put org.gnome.desktop.interface color-scheme "'prefer-dark'"
+put org.gnome.desktop.interface gtk-theme "'Adwaita-dark'"
+put org.gnome.desktop.interface icon-theme "'Adwaita'"
+put org.gnome.desktop.interface cursor-theme "'Adwaita'"
+put org.gnome.desktop.interface cursor-size 24
+
+# The wallpaper, once, when Noctalia is up (it's started alongside this by mango-session.target).
+if [ ! -e "$STATE/the-script-mango-wallpaper" ] && [ -e "$HOME/.local/share/wallpapers/the-script.jpg" ]; then
+	for _ in $(seq 30); do
+		if noctalia msg wallpaper-set "$HOME/.local/share/wallpapers/the-script.jpg" >/dev/null 2>&1; then
+			touch "$STATE/the-script-mango-wallpaper"
+			break
+		fi
+		sleep 1
+	done
+fi
+
+# Steam's overlay at the display scale.
+"$HOME/.local/bin/steam-overlay-scale" >/dev/null 2>&1 || true
+
+# install.sh copies the Firefox profile into LibreWolf only with both closed; if one was open, it is done now.
+[ -e "$STATE/the-script-librewolf-import-pending" ] && "$HOME/.local/bin/librewolf-import-firefox"
+
+# install.sh leaves GNOME (and older desktops) installed while their session runs. Clearing the installed
+# commit makes the updater run it again now, and that run removes them.
+if [ -e "$STATE/the-script-remove-gnome" ] && ! pgrep -x gnome-shell >/dev/null; then
+	rm -f "$STATE/the-script-installed"
+	systemctl --user start --no-block the-script-update.service
+fi
+exit 0

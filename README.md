@@ -1,10 +1,9 @@
 # the-script
 
-A one-command setup for my Arch Linux desktop: GNOME, kept plain (one workspace, no dash or app grid),
-dark, and set up so games see the screen's real resolution. Title bars with just the close button, drag
-a window to the top edge to maximize it or to a side for half the screen, tap Super to search and see
-every open window, Alt+Tab to switch windows. A to-do list for school on the top bar, and
-LibreWolf/KeePassXC/Syncthing/Tailscale/printing set up. Desktop only: nothing from the media server is in here.
+A one-command setup for my Arch Linux desktop: MangoWC, a light tiling Wayland compositor, with the
+Noctalia shell (bar, launcher, notifications, control center, lock screen), dark, and set up so games see
+the screen's real resolution. Tap Super to search for an app, Alt+Tab to switch windows. LibreWolf,
+KeePassXC, Syncthing, Tailscale and printing set up. Desktop only: nothing from the media server is in here.
 
 ## Quick start
 
@@ -17,20 +16,14 @@ cd the-script
 ./install.sh
 ```
 
-Then restart: GDM, GNOME's login screen, comes up. On a machine that had Hyprland, LXQt or Plasma, the
-first GNOME login also removes it in the background (a notification says if it fails); coming from
-Plasma, the one after the next restart removes SDDM, its login screen. niri and AeroThemePlasma
-leftovers from earlier versions of this repo go too.
+Then restart: the Noctalia login screen (greetd) comes up; pick Mango and log in. On a machine that had
+GNOME, the first Mango login removes GNOME, GDM and the patched mutter in the background (a notification
+says if it fails). Older desktops' leftovers from earlier versions of this repo (Plasma, LXQt, Hyprland,
+niri, AeroThemePlasma) go too.
 
-Why GNOME after all: its window handling (title bars, snapping, the overview, Alt+Tab) is what this
-setup kept rebuilding by hand. What made games bad on it before was the display scale: at 125% or 150%,
-X11 games (everything through Proton) get a made-up screen (3072x1920 on a 1920x1200 laptop, about 5K on
-a 4K monitor) that GNOME then shrinks. Stock GNOME 51 still does that at fractional scales; the-script
-uses fractional scales anyway (125% laptop and 1440p, 150% 4K) with a patched mutter
-(`pkg/mutter`, built by `pkg/build-patched.sh`) that gives X11 games the real pixels there, the way
-KDE does: at 150% on 4K a game sees 3840x2160. After an Arch update brings a stock mutter, the-script-update
-builds the patched one again within minutes. Variable refresh rate is on by default since GNOME 50. GNOME
-still can't let a game tear (turn vsync off in a game for the lowest latency it can get).
+Games: Mango gives X11 apps (everything through Proton) the screen's real pixels at any scale
+(`xwayland_ignore_scale`), so at 150% on 4K a game sees 3840x2160, with no patched compositor; X11 apps
+get the scale as a DPI (`Xft.dpi`) instead.
 
 ### Options
 
@@ -42,22 +35,21 @@ still can't let a game tear (turn vsync off in a game for the lowest latency it 
 Re-running the installer is safe. Anything it would overwrite is copied to
 `~/.desktop-backup/<timestamp>/` first.
 
-Display scale: the-script-gnome sets it once per machine, on the first GNOME login: 125% on a laptop
-or a 1440p monitor, 150% on 4K, text at 100%. Change it in Settings > Displays.
+Display scale: the-script-mango sets it once per machine, at the first Mango login: each monitor at its
+best resolution and refresh rate, 125% on a laptop or a 1440p monitor, 150% on 4K. Change it in
+`~/.config/mango/monitors.conf` (Mango reloads it when you save).
 
 ## What gets installed
 
 | Piece | Where it goes |
 | --- | --- |
-| GNOME (top bar, Super overview, title bars, snapping), GDM (login screen), Settings, Console (terminal), Files, Text Editor, Image Viewer, the AppIndicator extension (tray icons for Steam, Discord, Syncthing, KeePassXC) | packages (`packages.txt`) |
-| `the-script-gnome`, at every login: dark style and the wallpaper (first login only), one workspace, new windows centered, title bars with just the close button, Alt+Tab through windows (Super+Tab through apps), Super+Enter a terminal and Super+B the browser, the display scale for games (first login only, see above), Steam's overlay scale, and once, removes the desktop this machine had before | `~/.local/bin/the-script-gnome`, `~/.config/autostart/the-script-gnome.desktop` |
-| The plain overview: Super shows the search box and every open window; the dash (dock) and its app grid button are hidden, and with one workspace there is no workspace strip. Type to search apps, files and settings | `~/.local/share/gnome-shell/extensions/plain@the-script/` (turn it off in the Extensions app for the dash) |
-| The to-do button on the top bar (next assignment, points and streak, or a focus session's countdown); click it or press Super+T for the list | `~/.local/share/gnome-shell/extensions/todo@the-script/`, `~/.local/bin/todo-bar` |
-| The volume as a percentage next to the speaker icon, and percentages in the volume and brightness popups | `~/.local/share/gnome-shell/extensions/volume-percent@the-script/` |
+| MangoWC (the compositor: tiling, Alt+Tab switcher, workspaces), Noctalia (bar, launcher, notifications, control center for Wi-Fi/Bluetooth/audio, lock screen, polkit prompts), greetd with the Noctalia greeter (login screen), foot (terminal), Files, Text Editor, Image Viewer | packages (`packages.txt`) |
+| Mango's settings: keys (listed at the top of the file), look, tiling, floating dialogs. Your own additions go in `~/.config/mango/local.conf`, which the-script never touches | `~/.config/mango/config.conf` |
+| `the-script-mango`, at every login: the monitors' modes and scale (first login only, see above), dark style for GTK apps, the wallpaper (first login only), Steam's overlay scale, and once, removes the desktop this machine had before | `~/.local/bin/the-script-mango` (run by `exec_once` in Mango's config) |
+| Noctalia as a user service, started with the Mango session | `~/.config/systemd/user/noctalia.service` |
+| The login screen: greetd running the Noctalia greeter | `/etc/greetd/config.toml` (needs sudo) |
 | Wallpaper: star trails over La Hague lighthouse at sunset, by Antoine Lamielle ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:2017-04_Circumpolar_trails_sunset_at_La_Hague_lighthouse.jpg), CC BY-SA 4.0), cropped to 3840x2160 | `~/.local/share/wallpapers/the-script.jpg` |
-| GNOME Settings' pointer speed sliders show their value (-1.00 to 1.00), and a Razer or Endgame Gear mouse's DPI under the mouse slider (delete the service file for stock Settings) | `/usr/local/libexec/settings-pointer-speed`, `~/.local/share/dbus-1/services/org.gnome.Settings.service`, `/etc/udev/rules.d/70-mouse-dpi.rules` |
-| `mouse-dpi`: measures a mouse's real DPI as you slide it 10 cm along a ruler, next to the DPI it is set to (read from a Razer or Endgame Gear mouse), to compare two mice set alike (needs sudo to read the mouse) | `~/.local/bin/mouse-dpi` |
-| School assignments and to-dos on the top bar (`todo`, shown by the to-do extension above) | `~/.local/bin/todo`, `~/.config/autostart/todo.desktop` |
+| `mouse-dpi`: measures a mouse's real DPI as you slide it 10 cm along a ruler, next to the DPI it is set to (read from a Razer or Endgame Gear mouse), to compare two mice set alike | `~/.local/bin/mouse-dpi`, `/etc/udev/rules.d/70-mouse-dpi.rules` |
 | LibreWolf (Firefox with privacy defaults) settings: dark everywhere, tabs in the title bar, no AI or sponsored content, fingerprinting protection that still lets sites see dark mode, and cookies kept when it closes so you stay logged in (`user.js`) | your LibreWolf profile directory |
 | Your Firefox profile (bookmarks, history, site logins, open tabs, extensions) copied into LibreWolf once, by `librewolf-import-firefox`; if a browser is open, at the next login instead. The LibreWolf profile it replaces goes to the backup folder. Firefox stays installed until you remove it (`sudo pacman -Rs firefox`) | `~/.config/librewolf/librewolf/` |
 | LibreWolf as the default browser, so links from other programs open there | `~/.config/mimeapps.list` |
@@ -68,9 +60,9 @@ or a 1440p monitor, 150% on 4K, text at 100%. Change it in Settings > Displays.
 | `.local` hostnames over mDNS (`ssh user@machine.local`): Avahi enabled, `mdns_minimal` added to the `hosts:` line | `/etc/nsswitch.conf` (needs sudo) |
 | Printing: CUPS with the HP DeskJet 2800 as the default printer (driverless, reached as `HP28C5C8E2CA90.local`; added once it is on) and the Canon MX920 (Gutenprint driver, since its own driverless mode fails, reached as `488E78000000.local`) | CUPS, `systemctl enable cups` (needs sudo) |
 | Syncthing (keeps the KeePassXC database in sync), started now and at every login | `systemctl --user enable syncthing`. Pair devices and share the folder yourself at http://127.0.0.1:8384; keys are never in this repo |
-| Auto-update: every 5 minutes `the-script-update.timer` pulls this clone and, on a new commit, re-runs `install.sh`. "Update the-script" (search for it in the overview) does the same check right away. Failures show a notification (`journalctl --user -u the-script-update`). Needs passwordless sudo, which the installer sets up: anything running as you, and anyone who can push here, gets root | `~/.local/share/applications/the-script-update.desktop`, `~/.local/share/the-script` (link to the clone), `/etc/sudoers.d/10-the-script` (undo: delete it and `systemctl --user disable --now the-script-update.timer`) |
+| Auto-update: every 5 minutes `the-script-update.timer` pulls this clone and, on a new commit, re-runs `install.sh`. "Update the-script" (tap Super and search for it) does the same check right away. Failures show a notification (`journalctl --user -u the-script-update`). Needs passwordless sudo, which the installer sets up: anything running as you, and anyone who can push here, gets root | `~/.local/share/applications/the-script-update.desktop`, `~/.local/share/the-script` (link to the clone), `/etc/sudoers.d/10-the-script` (undo: delete it and `systemctl --user disable --now the-script-update.timer`) |
 | Steam's in-game overlay follows the display scale (below) | `~/.local/bin/steam-overlay-scale`, `steam-overlay-scale.path` |
-| `screenshot [file.png]`: saves a screenshot of the whole screen with no dialog (through the desktop portal, which the-script-gnome allows) | `~/.local/bin/` |
+| `screenshot [file.png]`: saves a screenshot of every monitor with no dialog (grim) | `~/.local/bin/` |
 | cc-bench: finds which Claude Code model and effort work best for you (only where Claude Code is installed; see below) | `~/.local/bin/ccb`, `~/.local/bin/ccbench`, `cc-bench.timer`, the status line and a SessionStart hook in `~/.claude/settings.json` |
 | `discord-compress video.mp4 [MB]`: re-encodes a video under Discord's upload limit (10 MB by default) | `~/.local/bin/` |
 | git commit name and email (GitHub noreply address) | `~/.gitconfig` (only `user.name` and `user.email`) |
@@ -78,83 +70,33 @@ or a 1440p monitor, 150% on 4K, text at 100%. Change it in Settings > Displays.
 
 ## Keys
 
-GNOME's own keys, plus a few from the-script-gnome (Settings > Keyboard > Keyboard Shortcuts lists them all):
+All of them are at the top of `~/.config/mango/config.conf`:
 
 | Action | Keys |
 | --- | --- |
-| Overview: search apps, files and settings, see every open window | tap `Super` |
-| Switch windows | `Alt+Tab`, `Alt+Shift+Tab` (hold Alt, let go to switch); `Super+Tab` switches apps |
-| To-do list | `Super+T`, or click its button on the top bar |
-| Close a window | its ×, or `Alt+F4` |
-| Maximize, left half, right half | drag the title bar to the top edge, left edge or right edge; or `Super+Up`, `Super+Left`, `Super+Right` (`Super+Down` restores). Double-click a title bar to maximize or restore |
-| Move a window | drag its title bar, or `Super` + drag anywhere in it |
+| Search: apps, files, calculator, emoji | tap `Super` |
+| Switch windows | `Alt+Tab`, `Alt+Shift+Tab` (hold Alt, let go to switch) |
+| Close a window | `Super+Q` or `Alt+F4` |
+| Maximize, fullscreen, float or tile | `Super+Up`, `Super+F`, `Super+Space` |
+| Focus the window on a side, move it there | `Super+Left/Right/Down`, with `Shift` to move |
+| Workspaces 1-9, move a window there | `Super+1`..`9`, with `Shift` to move |
+| Next layout (tile, scroller, monocle, grid) | `Super+N` |
+| Move or resize a window | `Super` + drag, `Super` + right-drag |
 | Terminal, files, browser | `Super+Enter`, `Super+E`, `Super+B` |
-| Lock the screen | `Super+L` |
-| Screenshot | `Print` (GNOME's screenshot tool: area, window or screen) |
+| Lock the screen, power menu | `Super+L`, `Super+Escape` |
+| Clipboard history | `Super+V` |
+| Screenshot | `Print` (every monitor), `Super+Shift+S` (a region) |
 
-## School assignments and to-dos
+## School calendar
 
-The `todo` daemon keeps the Canvas and Schoology assignments, `todo.txt` tasks and today's workout,
-and the bar shows how many are due today and in the next 7 days, left of the tray. Its list has the
-points and a streak of days in a row with something turned in on time or a finished focus session
-(every 7 active days earn a streak freeze that saves a missed day; never a count of late work). It sends reminders 3 days, 1 day and 3
-hours before each due date, plus a summary every morning. Click the button or press `Super+T` for the
-list: start a 10-minute focus session (it opens the assignment and counts down on the bar; when it ends, a notification says so and the list offers 10 more minutes, a 5-minute
-break, or stopping for now without finishing; **Finished it** ends a session early and checks the
-task off), open an assignment in the browser, or mark Schoology work done. Click a task for its
-actions.
+School work (Canvas and Schoology assignments, plus your own school to-dos) is on a calendar served by
+arch-server over Tailscale, so it opens on the phone and in any browser on the tailnet; it is not part of
+this repo (it lives in `/opt/school-cal` on arch-server). The old top-bar to-do list, its points, streak,
+Anki count and workouts are gone; its data in `~/.local/share/dwm-todo` stays where it was, unused.
 
-Your own tasks go in `~/.local/share/dwm-todo/todo.txt`, one per line (`2026-10-13 21:00 Poster board`; with
-no time, due at 11:59 pm) and are marked done from the list like Schoology work. A workout is a task every
-Monday, Wednesday and Friday, named for that day's Hevy routine: pick it and **Finished** to score it. It can only be checked off that day: not ahead, not late.
-
-Points: on time +10, late +3, missing 0 (no penalties); +5 more for turning work in 24 hours or more early;
-about 1 in 4 completions pays double (decided per task, so every machine agrees); every 100 points is a level.
-Canvas reports status itself. Schoology's feed has no
-submission status, so you mark that work done yourself (on time +10, late +3, no penalty); late Schoology
-work stays listed for a week unless you mark it done (on time or late: you say which) or hide it; work
-due before the first sync just gets **Done**, with no points either way. A finished
-focus session is +2. Upcoming work comes first, and on the same day Canvas, then Schoology, then the workout, then Anki; when nothing is
-due within 2 days, late work moves to the top. When nothing is late and nothing is due within 3 days,
-the list shows a break (`free until Sun 10/11`) instead; it ends when the next 3-day reminder fires.
-
-It needs two things that are never in this repo, both in `~/.local/share/dwm-todo/`:
-
-* `canvas_token`: Canvas → Account → Settings → **New Access Token** (chmod 600)
-* `dwm-todo.conf`:
-
-  ```
-  canvas_url=https://yourschool.instructure.com
-  canvas_token_expires=2027-01-01
-  schoology_ics=webcal://...
-  ```
-
-  The Schoology link is Calendar → Export iCal Feed → Share Calendar (turn on the public calendar feed
-  in account settings first). `canvas_token_expires` is optional and gives a daily warning in the token's
-  last week.
-
-`install.sh` also installs Anki (with `mpv` for card audio). Once you sign in with Anki's Sync button,
-today's due cards show up as `Anki: N cards`, due at 11:59 PM; opening it starts Anki, and getting to zero is +10 and a
-streak day. The cards are counted on a copy of the collection, so Anki can stay open. While you study,
-the count drops the moment you answer a card: a small Anki add-on (`~/.local/share/Anki2/addons21/todo`,
-loaded the next time Anki starts) counts inside Anki and wakes the daemon, and it re-checks every 5 seconds
-as a backup. A second add-on (`~/.local/share/Anki2/addons21/pass_fail`) hides the Hard and Easy buttons
-and ignores the `2` and `4` keys, so reviews are just Again (`1`) or Good (`3`/Space).
-
-Then run `todo sync` to check it. `todo selftest` checks the parser and scoring.
-
-To keep points, marked-done work, the token and the config the same on several machines, share
-`~/.local/share/dwm-todo` with Syncthing (folder ID `dwm-school`, kept from before the rename so existing machines still match) and put a `.stignore` in it with
-`tasks.json`, `lock`, `daemon.lock` and `*.tmp`, so each machine fetches its own assignment list. Before
-sharing to a machine that already ran `todo`, delete its `state.json` so the empty one doesn't win.
-
-## Monitor wake
-
-arch-server's Samsung Odyssey G8 at 4K 240 Hz (compressed DSC over DisplayPort) on NVIDIA can wake from a
-long GNOME sleep with "no signal". `display-wake` (started at login by `display-wake.service`, arch-server
-only) waits for the monitors to wake after more than a minute asleep, then switches every DisplayPort
-monitor to 60 Hz (no DSC) and straight back, which brings the picture back; expect
-a short flicker on wake. What it did goes to `journalctl --user -u display-wake`.
+`install.sh` still installs Anki (with `mpv` for card audio). Its `pass_fail` add-on
+(`~/.local/share/Anki2/addons21/pass_fail`) hides the Hard and Easy buttons and ignores the `2` and `4`
+keys, so reviews are just Again (`1`) or Good (`3`/Space).
 
 ## Steam overlay scale
 
@@ -188,15 +130,14 @@ your plan it used.
   (for example `sudo pacman -S nvidia-open`).
 * **GPU/RGB lighting control** (hardware specific).
 * **All server software** (Jellyfin, Radarr/Sonarr, Docker, Cloudflare and so on) and any
-  passwords or API keys, including the Canvas token and Schoology feed link for `todo`.
+  passwords or API keys.
 
 ## Updating this repo
 
 The installer copies files *from* this repo *to* your home directory. To keep the repo current
 after changing your live setup, copy the changed file back into the matching path under
-`home/` or `librewolf/` and commit it. GNOME's settings live in its settings database, not in files:
-the ones the-script cares about are set by `the-script-gnome`. Changes to an extension apply after
-logging out and back in.
+`home/` or `librewolf/` and commit it. Mango reloads its config when the file changes; Noctalia keeps
+its own settings (`~/.config/noctalia`), which the-script leaves alone.
 
 History: commit `a8ea1cd` is the last dwm version of this setup, and the repo was `niri-script` (the
 niri window manager) before it became `the-script`. Installing the-script over niri-script retires
@@ -204,9 +145,8 @@ the niri helper scripts and services into the backup folder; niri's own settings
 left in place, unused. After that it was a Windows 7-style Plasma desktop (AeroThemePlasma), then plain
 GNOME for a few days (from `cf21cfb`), then plain Plasma, then LXQt on labwc (a classic Windows
 2000-style look, `6b3af9a` to `433eff4`), then Hyprland with its own Quickshell bar (`34882ed`), then
-Hyprland with Noctalia (`e56405c` to `4e66e73`), and now GNOME again, plain and set up for games. The
-to-do data folder keeps its old name, `~/.local/share/dwm-todo`, because Syncthing points at it on every
-machine.
+Hyprland with Noctalia (`e56405c` to `4e66e73`), then GNOME again with a patched mutter for games, and
+now MangoWC with Noctalia.
 
 ## License
 

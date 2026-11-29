@@ -5,12 +5,12 @@
 # Steam's overlay process works out the scale (1.5 here) when a game starts and sends it to the
 # overlay code inside the game, but that message gets lost: the game side keeps its starting value
 # of 0, which means "don't scale", so at 4K the overlay is drawn at 1x and is tiny. This patches
-# that starting value in Steam's 64-bit overlay library to the largest monitor scale (GNOME's). A scale
+# that starting value in Steam's 64-bit overlay library to the largest monitor scale (from ~/.config/mango/monitors.conf). A scale
 # Steam does manage to send still replaces it.
 #
 #   steam-overlay-scale        patch the library if it needs it (nothing is written otherwise)
 #
-# It runs at login (the-script-gnome), and Steam rewrites the library
+# It runs at login (the-script-mango), and Steam rewrites the library
 # when it updates, so steam-overlay-scale.path runs it again whenever the file changes. Takes effect for games started
 # afterwards. 32-bit games use another library and are not covered.
 
@@ -28,13 +28,14 @@ MOVABS_HIGH = bytes.fromhex("ffffffff")
 
 
 def display_scale():
-    from gi.repository import Gio
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-    state = bus.call_sync("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
-                          "org.gnome.Mutter.DisplayConfig", "GetCurrentState", None, None,
-                          Gio.DBusCallFlags.NONE, -1, None).unpack()
-    # Logical monitors (the screens in use): (x, y, scale, transform, primary, monitors, properties).
-    return max((lm[2] for lm in state[2]), default=1.0)
+    """The largest monitor scale in MangoWC's monitors.conf (written by the-script-mango), else 1."""
+    import re
+    try:
+        with open(os.path.expanduser("~/.config/mango/monitors.conf")) as f:
+            scales = [float(m) for m in re.findall(r"^monitor_rule=.*scale:([0-9.]+)", f.read(), re.M)]
+    except FileNotFoundError:
+        scales = []
+    return max(scales, default=1.0)
 
 
 def find_scale_field(data):

@@ -1,17 +1,23 @@
 # Packages installed by install.sh from the official Arch repos.
 # Blank lines and # comments are ignored.
 
-# --- desktop: GNOME, kept plain (one workspace, no dash or app grid; the-script-gnome sets it up) ---
-gnome-shell               # GNOME: top bar, Super overview, title bars, window snapping
-gdm                       # the login screen
-gnome-control-center      # Settings
-gnome-settings-daemon
-xdg-desktop-portal-gnome  # screen sharing (Discord, OBS), screenshots, file pickers
-gnome-shell-extension-appindicator   # tray icons (Steam, Discord, Syncthing, KeePassXC)
-power-profiles-daemon     # power modes in the top bar menu
-bluez                     # Bluetooth (in the top bar menu)
+# --- desktop: MangoWC (compositor) + Noctalia (bar, launcher, notifications, lock screen) ---
+mangowm                   # the compositor: tiling, Alt+Tab switcher (config: ~/.config/mango/config.conf)
+noctalia                  # the shell: bar, launcher (tap Super), notifications, control center, lock screen, polkit
+greetd                    # the login manager
+noctalia-greeter          # its login screen, in Noctalia's look
+xdg-desktop-portal-wlr    # screen sharing (Discord, OBS) and screenshots
+xdg-desktop-portal-gtk    # file pickers, dark mode for apps
+wlr-randr                 # the-script-mango reads the monitors' modes with it
+xorg-xrdb                 # X11 apps (games, Steam) get the display scale as a DPI
+grim                      # screenshot
+slurp                     # screenshot: pick a region
+brightnessctl             # laptop brightness keys
+upower                    # battery in the bar
+power-profiles-daemon     # power modes in the control center
+bluez                     # Bluetooth (in the control center)
 bluez-utils
-gnome-console             # terminal (Super+Enter)
+foot                      # terminal (Super+Enter)
 nautilus                  # files (Super+E)
 gnome-text-editor         # text editor
 loupe                     # image viewer
@@ -21,7 +27,7 @@ adwaita-fonts
 wl-clipboard              # wl-copy/wl-paste: Claude Code's Ctrl+V
 git
 
-# --- fonts (the bar's icons come from the Nerd Font symbols) ---
+# --- fonts ---
 ttf-dejavu
 ttf-nerd-fonts-symbols-mono
 ttf-nerd-fonts-symbols
@@ -52,7 +58,7 @@ nss-mdns
 cups
 gutenprint
 
-# --- todo: reminders (notify-send) and opening assignments in the browser ---
+# --- notifications from scripts (notify-send) and opening links in the browser ---
 libnotify
 xdg-utils
 
@@ -63,8 +69,8 @@ python-pillow             # element-tray-icon resizes Element's tray icon with i
 keepassxc
 ripgrep          # rg: fast file search (Claude Code uses it)
 syncthing        # keeps the KeePassXC database in sync between machines
-anki             # flashcards; the todo list shows today's due cards (its add-on is in home/.local/share/Anki2)
-mpv              # plays the audio and video on Anki cards
+anki             # flashcards
+mpv              # video player; also plays the audio and video on Anki cards
 proton-vpn-gtk-app
 gnome-keyring    # Secret Service (D-Bus activated) where Proton VPN keeps its login
 

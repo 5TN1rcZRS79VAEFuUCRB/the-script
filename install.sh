@@ -316,7 +316,7 @@ elif [ ${#LXQT_PKGS[@]} -gt 0 ]; then
 	rm -f "$LXQT_PENDING"
 	retire "$HOME"/.config/{lxqt,labwc,pcmanfm-qt,qterminal.org,featherpad,lximage-qt,pavucontrol-qt}
 fi
-rm -rf "$HOME"/.cache/the-script-build-*   # pkg/build-patched.sh's leftover build folders
+rm -rf "$HOME"/.cache/the-script-build-mutter.*   # the patched mutter's leftover build folders
 sudo rm -f /etc/greetd/lxqt-session
 
 # ---------------------------------------------------------------- leftovers from Hyprland
@@ -353,7 +353,6 @@ retire "$HOME"/.local/bin/{the-script-gnome,todo,todo-bar,display-wake} \
 	"$HOME/.local/share/dbus-1/services/org.gnome.Settings.service"
 rm -f "$HOME"/.local/state/the-script-gnome-* "${XDG_RUNTIME_DIR:-/nonexistent}"/todo-*
 sudo rm -f /usr/local/libexec/settings-pointer-speed
-rm -rf "$HOME"/.cache/the-script-build-*   # the patched mutter's build folders
 # GNOME itself, GDM and the patched mutter. Not while GNOME is running: then after the first Mango login
 # (the-script-mango runs this installer again).
 GNOME_PENDING="$HOME/.local/state/the-script-remove-gnome"
@@ -401,6 +400,12 @@ retire "$HOME"/.config/gtk-{3,4}.0/{window_decorations.css,assets,settings.ini}
 # (which mango starts itself) pulls in.
 say "Mango and Noctalia"
 systemctl --user enable noctalia.service >/dev/null 2>&1 || warn "could not enable noctalia.service"
+# Mango with the-script's patch (pkg/mangowm): drag a window to a screen edge to split the screen with
+# the one used before it. the-script-update rebuilds it after an Arch update replaces it with the stock
+# one. A running session keeps the Mango it started with until you log out.
+if [ "$DO_PACKAGES" -eq 1 ]; then
+	./pkg/build-patched.sh || warn "could not build the patched Mango; run: $PWD/pkg/build-patched.sh"
+fi
 if [ -n "${MANGO_INSTANCE_SIGNATURE:-}" ]; then
 	"$HOME/.local/bin/the-script-mango" || warn "could not apply the desktop settings; they apply at the next login"
 	if [ "$NOCTALIA_CHANGED" -eq 1 ]; then

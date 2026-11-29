@@ -43,8 +43,9 @@ best resolution and refresh rate, 125% on a laptop or a 1440p monitor, 150% on 4
 
 | Piece | Where it goes |
 | --- | --- |
-| MangoWC (the compositor: full-size or tiled windows, Alt+Tab switcher, workspaces), Noctalia (bar, launcher, notifications, control center for Wi-Fi/Bluetooth/audio, lock screen, polkit prompts), greetd with the Noctalia greeter (login screen), foot (terminal), Files, Text Editor, Image Viewer | packages (`packages.txt`) |
-| Mango's settings: keys (listed at the top of the file), look, tiling, floating dialogs. Your own additions go in `~/.config/mango/local.conf`, which the-script never touches | `~/.config/mango/config.conf` |
+| MangoWC (the compositor: full-size windows, Alt+Tab switcher), Noctalia (bar, launcher, notifications, control center for Wi-Fi/Bluetooth/audio, lock screen, polkit prompts), greetd with the Noctalia greeter (login screen), foot (terminal), Files, Text Editor, Image Viewer | packages (`packages.txt`) |
+| MangoWC rebuilt with the-script's patch (`pkg/mangowm/monocle-drag-split.patch`, built from Arch's own recipe by `pkg/build-patched.sh`): drag a window to the left or right edge to split the screen with the window used before it. After an Arch update brings the stock Mango, the-script-update builds the patched one again within minutes (it takes seconds); the new one runs from your next login | `pkg/`, installed as the `mangowm` package |
+| Mango's settings: keys (listed at the top of the file), look, one workspace, floating dialogs. Your own additions go in `~/.config/mango/local.conf`, which the-script never touches | `~/.config/mango/config.conf` |
 | `the-script-mango`, at every login: the monitors' modes and scale (first login only, see above), dark style for GTK apps, the wallpaper (first login only), Steam's overlay scale, and once, removes the desktop this machine had before | `~/.local/bin/the-script-mango` (run by `exec_once` in Mango's config) |
 | Noctalia as a user service, started with the Mango session | `~/.config/systemd/user/noctalia.service` |
 | The login screen: greetd running the Noctalia greeter | `/etc/greetd/config.toml` (needs sudo) |
@@ -76,17 +77,17 @@ All of them are at the top of `~/.config/mango/config.conf`:
 | --- | --- |
 | Search: apps, files, calculator, emoji | tap `Super` |
 | Switch windows | `Alt+Tab`, `Alt+Shift+Tab` (hold Alt, let go to switch) |
+| Two windows side by side | drag one by its title bar to the left or right edge: it takes that half, the window you used before it takes the other. Drag it back to the middle for full size again. `Super` + drag works anywhere in a window |
 | Close a window | `Super+Q` or `Alt+F4` |
-| Maximize, fullscreen, float or tile | `Super+Up`, `Super+F`, `Super+Space` |
-| Focus the window on a side, move it there | `Super+Left/Right/Down`, with `Shift` to move |
-| Workspaces 1-9, move a window there | `Super+1`..`9`, with `Shift` to move |
-| Windows side by side, back to full size (new windows open full size) | `Super+T`, `Super+M` |
-| Next layout (full size, side by side, scroller, grid) | `Super+N` |
-| Move or resize a window | `Super` + drag, `Super` + right-drag |
+| Fullscreen, float | `Super+F`, `Super+Space` |
+| See every window at once | `Super+Tab` |
+| Resize a floating window | `Super` + right-drag |
 | Terminal, files, browser | `Super+Enter`, `Super+E`, `Super+B` |
 | Lock the screen, power menu | `Super+L`, `Super+Escape` |
 | Clipboard history | `Super+V` |
 | Screenshot | `Print` (every monitor), `Super+Shift+S` (a region) |
+
+There is one workspace and every window opens full size; Alt+Tab is how you get around.
 
 ## School calendar
 

@@ -56,6 +56,7 @@ keys is at the top of `~/.config/mango/config.conf`. Put your own changes in
   - Noctalia: the bar, launcher, notifications, control center, lock screen and login screen (greetd).
   - foot (terminal), Files, Text Editor and Image Viewer.
 - Look
+  - A 12-hour clock, and bigger terminal text than foot's default.
   - Colors come from the wallpaper and follow it if you change it. They cover the bar, the lock and login
     screens, the terminal, GTK and Qt apps, and the Alt+Tab switcher.
   - The wallpaper is a photo by Antoine Lamielle (see License).

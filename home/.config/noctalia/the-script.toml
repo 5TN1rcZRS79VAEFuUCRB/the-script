@@ -24,6 +24,17 @@ terminal_colors = "standard"
 [theme.templates]
 builtin_ids = ["foot", "gtk3", "gtk4", "mango", "qt"]
 
+[shell]
+# 12-hour clock (3:45 PM) on the bar, lock screen and elsewhere
+time_format = "{:%-I:%M %p}"
+
+[widget.clock]
+type = "clock"
+format = "{:%-I:%M %p}"
+
+[calendar]
+event_time_format = "%-I:%M %p"
+
 [shell.greeter_sync]
 # the login screen follows the wallpaper and colors too
 auto_sync = true

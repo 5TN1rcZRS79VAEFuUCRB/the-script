@@ -78,6 +78,8 @@ put org.gnome.desktop.interface gtk-theme "'adw-gtk3-dark'"
 put org.gnome.desktop.interface icon-theme "'Adwaita'"
 put org.gnome.desktop.interface cursor-theme "'Adwaita'"
 put org.gnome.desktop.interface cursor-size 24
+# 12-hour times in Files and other GTK apps
+put org.gnome.desktop.interface clock-format "'12h'"
 
 # The wallpaper, once, when Noctalia is up (it's started alongside this by mango-session.target).
 if [ ! -e "$STATE/the-script-mango-wallpaper" ] && [ -e "$HOME/.local/share/wallpapers/the-script.jpg" ]; then

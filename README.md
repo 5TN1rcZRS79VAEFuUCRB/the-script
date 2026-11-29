@@ -1,8 +1,8 @@
 # the-script
 
-A one-command setup for my Arch Linux desktop: MangoWC, a light tiling Wayland compositor, with the
+A one-command setup for my Arch Linux desktop: MangoWC, a light Wayland compositor, with the
 Noctalia shell (bar, launcher, notifications, control center, lock screen), dark, and set up so games see
-the screen's real resolution. Tap Super to search for an app, Alt+Tab to switch windows. LibreWolf,
+the screen's real resolution. Windows open full size; tap Super to search for an app, Alt+Tab to switch. LibreWolf,
 KeePassXC, Syncthing, Tailscale and printing set up. Desktop only: nothing from the media server is in here.
 
 ## Quick start
@@ -43,7 +43,7 @@ best resolution and refresh rate, 125% on a laptop or a 1440p monitor, 150% on 4
 
 | Piece | Where it goes |
 | --- | --- |
-| MangoWC (the compositor: tiling, Alt+Tab switcher, workspaces), Noctalia (bar, launcher, notifications, control center for Wi-Fi/Bluetooth/audio, lock screen, polkit prompts), greetd with the Noctalia greeter (login screen), foot (terminal), Files, Text Editor, Image Viewer | packages (`packages.txt`) |
+| MangoWC (the compositor: full-size or tiled windows, Alt+Tab switcher, workspaces), Noctalia (bar, launcher, notifications, control center for Wi-Fi/Bluetooth/audio, lock screen, polkit prompts), greetd with the Noctalia greeter (login screen), foot (terminal), Files, Text Editor, Image Viewer | packages (`packages.txt`) |
 | Mango's settings: keys (listed at the top of the file), look, tiling, floating dialogs. Your own additions go in `~/.config/mango/local.conf`, which the-script never touches | `~/.config/mango/config.conf` |
 | `the-script-mango`, at every login: the monitors' modes and scale (first login only, see above), dark style for GTK apps, the wallpaper (first login only), Steam's overlay scale, and once, removes the desktop this machine had before | `~/.local/bin/the-script-mango` (run by `exec_once` in Mango's config) |
 | Noctalia as a user service, started with the Mango session | `~/.config/systemd/user/noctalia.service` |
@@ -80,7 +80,8 @@ All of them are at the top of `~/.config/mango/config.conf`:
 | Maximize, fullscreen, float or tile | `Super+Up`, `Super+F`, `Super+Space` |
 | Focus the window on a side, move it there | `Super+Left/Right/Down`, with `Shift` to move |
 | Workspaces 1-9, move a window there | `Super+1`..`9`, with `Shift` to move |
-| Next layout (tile, scroller, monocle, grid) | `Super+N` |
+| Windows side by side, back to full size (new windows open full size) | `Super+T`, `Super+M` |
+| Next layout (full size, side by side, scroller, grid) | `Super+N` |
 | Move or resize a window | `Super` + drag, `Super` + right-drag |
 | Terminal, files, browser | `Super+Enter`, `Super+E`, `Super+B` |
 | Lock the screen, power menu | `Super+L`, `Super+Escape` |

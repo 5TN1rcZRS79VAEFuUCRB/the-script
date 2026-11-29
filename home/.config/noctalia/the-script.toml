@@ -1,0 +1,13 @@
+# Noctalia settings from the-script (install.sh replaces this file). What you change in Noctalia's own
+# settings window is saved separately and wins over this.
+
+[bar.default]
+# no workspace indicator: there is only one workspace
+start = [ "launcher", "wallpaper" ]
+# a flat bar across the whole width, to match windows that fill the screen edge to edge
+margin_ends = 0
+radius = 0
+radius_top_left = 0
+radius_top_right = 0
+radius_bottom_left = 0
+radius_bottom_right = 0

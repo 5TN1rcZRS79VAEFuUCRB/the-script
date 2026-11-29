@@ -48,6 +48,7 @@ best resolution and refresh rate, 125% on a laptop or a 1440p monitor, 150% on 4
 | Mango's settings: keys (listed at the top of the file), look, one workspace, floating dialogs. Your own additions go in `~/.config/mango/local.conf`, which the-script never touches | `~/.config/mango/config.conf` |
 | `the-script-mango`, at every login: the monitors' modes and scale (first login only, see above), dark style for GTK apps, the wallpaper (first login only), Steam's overlay scale, and once, removes the desktop this machine had before | `~/.local/bin/the-script-mango` (run by `exec_once` in Mango's config) |
 | Noctalia as a user service, started with the Mango session | `~/.config/systemd/user/noctalia.service` |
+| The bar: full width, flat, without a workspace indicator (Noctalia's own settings window still changes anything, and wins) | `~/.config/noctalia/the-script.toml` |
 | The login screen: greetd running the Noctalia greeter | `/etc/greetd/config.toml` (needs sudo) |
 | Wallpaper: star trails over La Hague lighthouse at sunset, by Antoine Lamielle ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:2017-04_Circumpolar_trails_sunset_at_La_Hague_lighthouse.jpg), CC BY-SA 4.0), cropped to 3840x2160 | `~/.local/share/wallpapers/the-script.jpg` |
 | `mouse-dpi`: measures a mouse's real DPI as you slide it 10 cm along a ruler, next to the DPI it is set to (read from a Razer or Endgame Gear mouse), to compare two mice set alike | `~/.local/bin/mouse-dpi`, `/etc/udev/rules.d/70-mouse-dpi.rules` |
@@ -87,7 +88,8 @@ All of them are at the top of `~/.config/mango/config.conf`:
 | Clipboard history | `Super+V` |
 | Screenshot | `Print` (every monitor), `Super+Shift+S` (a region) |
 
-There is one workspace and every window opens full size; Alt+Tab is how you get around.
+There is one workspace and every window opens full size, edge to edge with no outlines or gaps;
+Alt+Tab is how you get around.
 
 ## School calendar
 

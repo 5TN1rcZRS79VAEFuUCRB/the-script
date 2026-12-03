@@ -523,10 +523,10 @@ if command -v librewolf >/dev/null; then
 else
 	warn "librewolf is not installed; skipping its settings"
 fi
-# On a text console (the login screen, Ctrl+Alt+F2) nothing else turns the monitors off.
+# At the login screen and on a text console (Ctrl+Alt+F2) nothing else turns the monitors off.
 # console-idle keeps them off while it is blanked (a DisplayPort monitor's hotplug on going to sleep
 # would light the console again).
-say "Console: monitors off after 10 minutes idle"
+say "Login screen and console: monitors off after 10 minutes idle"
 # The Windows 7 desktop copied Windows Live Messenger's icon over Element's own window icon, and on
 # machines where that desktop was already gone when the fix above came, it stayed. Reinstalling the same
 # version puts Element's icon back (a newer version does it at the next update instead).

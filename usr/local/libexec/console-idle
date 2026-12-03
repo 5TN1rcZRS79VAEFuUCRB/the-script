@@ -1,24 +1,40 @@
 #!/usr/bin/env python3
 #
-# console-idle: keep the monitors off while the text console is blanked (console-idle.service).
+# console-idle: turn the monitors off when nobody is using the login screen (console-idle.service).
 #
-# console-blank.service blanks the text console (the login screen, Ctrl+Alt+F2) after 10 minutes and
-# powers the monitors down. A DisplayPort monitor that goes to sleep drops off and comes back, and the
-# kernel lights the console again on every such hotplug, so the monitor woke up every ~30 s. While the
+# Text console: console-blank.service blanks it (Ctrl+Alt+F2 and the like) after 10 minutes and powers
+# the monitors down. A DisplayPort monitor that goes to sleep drops off and comes back, and the kernel
+# lights the console again on every such hotplug, so the monitor woke up every ~30 s. While the
 # console is blanked this switches the connected outputs off in the kernel (status "off"), so there is
-# nothing to light; a key press unblanks the console and the outputs go back to "detect". It does
-# nothing while a desktop session (graphics mode) owns the screen.
+# nothing to light; a key press unblanks the console and the outputs go back to "detect".
+#
+# Graphical login screen (Noctalia's greeter): it can't turn the monitors off itself. After 10 minutes
+# with no key press or mouse movement there, this switches to an empty text console and blanks it (so
+# the above keeps the monitors off), and the first key press or mouse movement switches back to the
+# login screen. The computer never sleeps.
+#
+# It leaves a desktop session (once someone has logged in) alone: that turns its own monitors off.
 
 import fcntl
 import glob
 import os
+import select
 import struct
+import subprocess
 import time
 
 TIOCLINUX = 0x541C
+TIOCL_UNBLANKSCREEN = 4
+TIOCL_BLANKSCREEN = 14  # blank, and stay blank on a key press until told otherwise
 TIOCL_BLANKEDSCREEN = 15
 KDGETMODE = 0x4B3B
 KD_TEXT = 0
+
+LOGIN_SCREEN_IDLE = float(os.environ.get("CONSOLE_IDLE_LOGIN_SCREEN_SECONDS", 600))
+PARKING_VT = "12"  # no login prompt runs there, so it stays empty
+
+EVENT = struct.Struct("llHHi")  # struct input_event on 64-bit
+EV_KEY, EV_REL = 0x01, 0x02
 
 
 def console_state():
@@ -34,6 +50,17 @@ def console_state():
     return text, blanked
 
 
+def console_blank(subcode):
+    try:
+        fd = os.open("/dev/tty0", os.O_RDONLY)
+        try:
+            fcntl.ioctl(fd, TIOCLINUX, bytearray([subcode]), True)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
 def write(path, value):
     try:
         with open(path, "w") as f:
@@ -42,12 +69,112 @@ def write(path, value):
         pass
 
 
+def active_vt():
+    try:
+        with open("/sys/class/tty/tty0/active") as f:
+            return f.read().strip().removeprefix("tty")
+    except OSError:
+        return ""
+
+
+def login_screen_showing():
+    """Whether the session on screen is the graphical login screen."""
+    try:
+        session = subprocess.run(["loginctl", "show-seat", "seat0", "-p", "ActiveSession", "--value"],
+                                 capture_output=True, text=True, timeout=5).stdout.strip()
+        if not session:
+            return False
+        kind = subprocess.run(["loginctl", "show-session", session, "-p", "Class", "--value"],
+                              capture_output=True, text=True, timeout=5).stdout.strip()
+        return kind == "greeter"
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+class Input:
+    """Notices key presses and mouse movement on any keyboard or mouse (without taking them)."""
+
+    def __init__(self):
+        self.devices = {}
+        self.scanned = 0.0
+        self.last = time.monotonic()
+
+    def scan(self):
+        for path in glob.glob("/dev/input/event*"):
+            if path not in self.devices:
+                try:
+                    self.devices[path] = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+                except OSError:
+                    pass
+        self.scanned = time.monotonic()
+
+    def wait(self, seconds):
+        """Wait up to `seconds`; True if someone pressed a key or moved a mouse meanwhile."""
+        if time.monotonic() - self.scanned > 10:
+            self.scan()
+        by_fd = {fd: path for path, fd in self.devices.items()}
+        try:
+            ready, _, _ = select.select(list(by_fd), [], [], seconds)
+        except (OSError, ValueError):
+            ready = []
+            time.sleep(seconds)
+        used = False
+        for fd in ready:
+            try:
+                data = os.read(fd, EVENT.size * 64)
+            except BlockingIOError:
+                continue
+            except OSError:  # unplugged
+                os.close(fd)
+                del self.devices[by_fd[fd]]
+                continue
+            for offset in range(0, len(data) - EVENT.size + 1, EVENT.size):
+                _, _, kind, _, _ = EVENT.unpack_from(data, offset)
+                # Keys, buttons and mouse movement; not a controller's jittery sticks.
+                if kind in (EV_KEY, EV_REL):
+                    used = True
+        if used:
+            self.last = time.monotonic()
+        return used
+
+
 forced = []
+parked_from = None  # the login screen's VT while we've switched away from it
+user_input = Input()
+user_input.scan()
+checked = 0.0
 while True:
+    used = user_input.wait(1)
     try:
         text, blanked = console_state()
     except OSError:
         text, blanked = False, False
+
+    if parked_from is not None:
+        if active_vt() != PARKING_VT:
+            console_blank(TIOCL_UNBLANKSCREEN)  # someone switched consoles themselves
+            parked_from = None
+        elif used:
+            # Back to the login screen, monitors first.
+            console_blank(TIOCL_UNBLANKSCREEN)
+            for c in forced:
+                write(c, "detect")
+            forced = []
+            time.sleep(1)
+            subprocess.run(["chvt", parked_from], timeout=10)
+            parked_from = None
+            continue
+    elif (time.monotonic() - user_input.last >= LOGIN_SCREEN_IDLE
+          and time.monotonic() - checked >= 30 and not text):
+        checked = time.monotonic()
+        if login_screen_showing():
+            vt = active_vt()
+            if vt and subprocess.run(["chvt", PARKING_VT], timeout=10).returncode == 0:
+                parked_from = vt
+                time.sleep(1)
+                console_blank(TIOCL_BLANKSCREEN)
+                continue
+
     if text and blanked and not forced:
         forced = [c for c in glob.glob("/sys/class/drm/card*-*/status") if open(c).read().strip() == "connected"]
         for c in forced:
@@ -56,4 +183,3 @@ while True:
         for c in forced:
             write(c, "detect")
         forced = []
-    time.sleep(1)

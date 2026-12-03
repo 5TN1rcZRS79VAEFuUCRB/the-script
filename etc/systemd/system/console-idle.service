@@ -1,7 +1,7 @@
-# Keeps the monitors off while the text console (the login screen) is blanked; see
+# Turns the monitors off when nobody is using the login screen or a text console; see
 # /usr/local/libexec/console-idle.
 [Unit]
-Description=Keep the monitors off while the text console is blanked
+Description=Turn the monitors off when nobody is using the login screen
 After=console-blank.service
 
 [Service]

@@ -94,7 +94,7 @@ keys is at the top of `~/.config/mango/config.conf`. Put your own changes in
   - `ccb`/`ccbench` compare Claude Code models and effort levels on your own sessions. They only run
     where Claude Code is installed; see `ccbench --help`.
 - Console
-  - The text console turns the monitors off after 10 minutes of no key presses.
+  - The login screen and the text console turn the monitors off after 10 minutes of no key presses or mouse movement (the computer itself doesn't sleep).
 
 Your school calendar isn't in this repo. It runs on arch-server at `/opt/school-cal` and opens on the
 tailnet at http://arch-server.tail9ce8cd.ts.net:8080.

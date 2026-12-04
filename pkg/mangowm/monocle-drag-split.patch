@@ -16,7 +16,7 @@ ignored, so title bars can be dragged at all.
 diff -ruN a/include/mango/manage/client.h b/include/mango/manage/client.h
 --- a/include/mango/manage/client.h
 +++ b/include/mango/manage/client.h
-@@ -95,6 +95,7 @@
+@@ -97,6 +97,7 @@
  	struct wl_listener commit;
  	struct wl_listener map;
  	struct wl_listener maximize;
@@ -24,7 +24,7 @@ diff -ruN a/include/mango/manage/client.h b/include/mango/manage/client.h
  	struct wl_listener minimize;
  	struct wl_listener unmap;
  	struct wl_listener destroy;
-@@ -184,6 +185,8 @@
+@@ -191,6 +192,8 @@
  	Client *swallowdby, *swallowing;
  	bool is_clip_to_hide;
  	bool drag_to_tile;
@@ -33,7 +33,7 @@ diff -ruN a/include/mango/manage/client.h b/include/mango/manage/client.h
  	bool scratchpad_switching_mon;
  	bool scratchpad_tagin;
  	bool fake_no_border;
-@@ -389,6 +392,8 @@
+@@ -396,6 +399,8 @@
  void handle_client_destroy(struct wl_listener *listener, void *data);
  void handle_client_request_fullscreen(struct wl_listener *listener, void *data);
  void handle_client_request_maximize(struct wl_listener *listener, void *data);
@@ -45,7 +45,7 @@ diff -ruN a/include/mango/manage/client.h b/include/mango/manage/client.h
 diff -ruN a/src/input/pointer.c b/src/input/pointer.c
 --- a/src/input/pointer.c
 +++ b/src/input/pointer.c
-@@ -1130,6 +1130,38 @@
+@@ -1168,6 +1168,38 @@
  	return true;
  }
  
@@ -84,12 +84,12 @@ diff -ruN a/src/input/pointer.c b/src/input/pointer.c
  void pointer_end_grab_client(bool follow_pointer) {
  	Client *gc = server.grab_client;
  	Monitor *target_mon = NULL;
-@@ -1178,8 +1210,13 @@
- 	server.grab_client = NULL;
+@@ -1219,8 +1251,13 @@
+ 	server.grab_button = 0;
  	server.start_drag_window = false;
  	if (gc->drag_to_tile && config.drag_tile_to_tile) {
 +		snap_dropped_client(gc);
- 		pointer_place_drag_tile(gc);
+ 		client_drag_place_tile(gc);
  		gc->float_geom = gc->drag_tile_float_backup_geom;
 +		if (is_monocle_layout(gc->mon)) {
 +			client_focus(gc, 1);
@@ -121,7 +121,7 @@ diff -ruN a/src/layout/horizontal.c b/src/layout/horizontal.c
 diff -ruN a/src/manage/client.c b/src/manage/client.c
 --- a/src/manage/client.c
 +++ b/src/manage/client.c
-@@ -2148,6 +2148,8 @@
+@@ -2150,6 +2150,8 @@
  		   handle_client_request_maximize);
  	LISTEN(&toplevel->events.request_minimize, &c->minimize,
  		   handle_client_request_minimize);
@@ -130,7 +130,7 @@ diff -ruN a/src/manage/client.c b/src/manage/client.c
  	LISTEN(&toplevel->events.set_title, &c->set_title, handle_client_set_title);
  }
  
-@@ -2799,6 +2801,8 @@
+@@ -2815,6 +2817,8 @@
  	wl_list_remove(&c->fullscreen.link);
  	wl_list_remove(&c->maximize.link);
  	wl_list_remove(&c->minimize.link);
@@ -139,7 +139,7 @@ diff -ruN a/src/manage/client.c b/src/manage/client.c
  #ifdef XWAYLAND
  	if (c->type != XDGShell) {
  		wl_list_remove(&c->activate.link);
-@@ -2840,6 +2844,32 @@
+@@ -2856,6 +2860,32 @@
  	client_set_fullscreen(c, client_wants_fullscreen(c), true);
  }
  
@@ -172,7 +172,7 @@ diff -ruN a/src/manage/client.c b/src/manage/client.c
  void handle_client_request_maximize(struct wl_listener *listener, void *data) {
  
  	Client *c = wl_container_of(listener, c, maximize);
-@@ -3008,6 +3038,22 @@
+@@ -3025,6 +3055,22 @@
  	}
  }
  
@@ -195,7 +195,7 @@ diff -ruN a/src/manage/client.c b/src/manage/client.c
  void client_focus(Client *c, int32_t lift) {
  
  	Client *last_focus_client = NULL;
-@@ -3033,6 +3079,10 @@
+@@ -3050,6 +3096,10 @@
  
  	/* Raise client in stacking order if requested */
  	if (c && lift) {
@@ -206,7 +206,7 @@ diff -ruN a/src/manage/client.c b/src/manage/client.c
  		client_raise_group(c);
  		client_raise_tab(c);
  	}
-@@ -3092,6 +3142,26 @@
+@@ -3109,6 +3159,26 @@
  			arrange(server.selected_monitor, false, false);
  		}
  
@@ -233,7 +233,7 @@ diff -ruN a/src/manage/client.c b/src/manage/client.c
  		// change border color
  		c->isurgent = 0;
  	}
-@@ -4437,38 +4507,55 @@
+@@ -4457,38 +4527,55 @@
  	wlr_scene_node_set_enabled(&c->jump_label_node->scene->node, false);
  }
  

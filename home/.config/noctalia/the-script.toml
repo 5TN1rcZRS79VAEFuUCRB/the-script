@@ -27,6 +27,9 @@ builtin_ids = ["foot", "gtk3", "gtk4", "mango", "qt"]
 [shell]
 # 12-hour clock (3:45 PM) on the bar, lock screen and elsewhere
 time_format = "{:%-I:%M %p}"
+# apps opened from the launcher run in their own systemd scope, so a Noctalia restart (an update, a crash)
+# doesn't close every window you opened from it
+launch_apps_as_systemd_services = true
 
 [widget.clock]
 type = "clock"

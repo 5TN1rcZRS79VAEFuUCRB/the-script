@@ -403,6 +403,11 @@ while IFS= read -r -d '' f; do
 done < <(find home -type f -print0)
 systemctl --user daemon-reload 2>/dev/null || true
 
+# The greeter starts Mango without a login shell, so ~/.bash_profile never runs for the desktop and
+# terminals miss ~/.local/bin (claude, ccb, the-script's tools). Put it on PATH in ~/.bashrc too.
+grep -qs 'the-script: ~/.local/bin on PATH' "$HOME/.bashrc" ||
+	printf '\n# the-script: ~/.local/bin on PATH (claude, ccb, the-script tools)\ncase ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac\n' >> "$HOME/.bashrc"
+
 # Black hole wallpapers the-script set for a few minutes.
 rm -f "$HOME"/.local/share/wallpapers/{black-hole,nasa-black-hole}.png
 

@@ -545,6 +545,10 @@ sudo_place etc/pacman.d/hooks/element-tray-icon.hook /etc/pacman.d/hooks/element
 [ -e /usr/lib/element/build/icon.png ] && { sudo /usr/local/libexec/element-tray-icon || warn "could not shrink Element's tray icon"; }
 
 sudo_place etc/systemd/system/console-blank.service /etc/systemd/system/console-blank.service
+# Restarting console-idle lights the monitors if they are parked (and restarts its idle timer), so only
+# do it when its script or unit changed; the update runs this installer all the time.
+console_idle_sum() { cat /usr/local/libexec/console-idle /etc/systemd/system/console-idle.service 2>/dev/null | sha256sum; }
+console_idle_before=$(console_idle_sum)
 sudo_place usr/local/libexec/console-idle /usr/local/libexec/console-idle
 sudo_place etc/systemd/system/console-idle.service /etc/systemd/system/console-idle.service
 # The udev rule before it turned the monitor off again on each hotplug, which with the login screen
@@ -556,7 +560,9 @@ fi
 sudo systemctl daemon-reload
 sudo systemctl enable console-blank.service console-idle.service >/dev/null 2>&1 || warn "could not enable console-blank.service and console-idle.service"
 sudo systemctl restart console-blank.service || warn "could not start console-blank.service; it runs at the next boot"
-sudo systemctl restart console-idle.service || warn "could not start console-idle.service; it runs at the next boot"
+if [ "$(console_idle_sum)" != "$console_idle_before" ] || ! systemctl is-active --quiet console-idle.service; then
+	sudo systemctl restart console-idle.service || warn "could not start console-idle.service; it runs at the next boot"
+fi
 
 # ---------------------------------------------------------------- old site blocklist
 # the-script used to block sites in /etc/hosts with a daily timer; undo that where it was installed.

@@ -14,6 +14,13 @@
 # login screen. The computer never sleeps.
 #
 # It leaves a desktop session (once someone has logged in) alone: that turns its own monitors off.
+#
+# Waking has to survive this script going away while the screen is parked: the-script-update restarts
+# the service, and a restart used to forget that it had switched the outputs off, so no key press ever
+# woke the screen again. `console-idle --restore` undoes everything this script does to the screen; the
+# service runs it before it starts and after it stops, however it stopped. The login screen's compositor
+# also sometimes doesn't take its monitor back after the switch, and then stays dark; waking restarts
+# greetd (nobody is logged in at the login screen) when no monitor is lit a few seconds after the switch.
 
 import fcntl
 import glob
@@ -21,6 +28,7 @@ import os
 import select
 import struct
 import subprocess
+import sys
 import time
 
 TIOCLINUX = 0x541C
@@ -91,6 +99,101 @@ def login_screen_showing():
         return False
 
 
+def greeter_vt():
+    """The VT the graphical login screen runs on (greetd's vt, 1 unless configured otherwise)."""
+    try:
+        out = subprocess.run(["loginctl", "list-sessions", "--no-legend"],
+                             capture_output=True, text=True, timeout=5).stdout
+        for line in out.splitlines():
+            fields = line.split()
+            if len(fields) >= 7 and fields[3] == "seat0" and fields[5] == "greeter":
+                vt = subprocess.run(["loginctl", "show-session", fields[0], "-p", "VTNr", "--value"],
+                                    capture_output=True, text=True, timeout=5).stdout.strip()
+                if vt.isdigit() and int(vt) > 0:
+                    return vt
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "1"
+
+
+def chvt(vt):
+    try:
+        return subprocess.run(["chvt", vt], timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def screen_lit():
+    """Whether some monitor is connected, driven and powered on.
+
+    "enabled" alone isn't enough: the parked console's output reads "enabled" with DPMS "Off"."""
+    for status in glob.glob("/sys/class/drm/card*-*/status"):
+        base = status.removesuffix("status")
+        if (read(status) == "connected" and read(base + "enabled") == "enabled"
+                and read(base + "dpms") == "On"):
+            return True
+    return False
+
+
+def revive_login_screen():
+    """After switching back to the login screen: make sure it is on the monitor.
+
+    Its compositor dropped the output while we were away and doesn't always take it back, which left
+    the screen dark for good. If no output is lit after a few seconds, start the greeter afresh."""
+    try:
+        state = subprocess.run(["systemctl", "is-system-running"], capture_output=True, text=True,
+                               timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        state = ""
+    if state == "stopping":  # shutting down: nothing to light
+        return
+    time.sleep(3)  # the console's own mode setting is gone by then
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        if screen_lit():
+            return
+        time.sleep(0.5)
+    if login_screen_showing():
+        try:
+            subprocess.run(["systemctl", "restart", "greetd.service"], timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def wake(forced, vt):
+    """Back to the login screen on `vt`, monitors first."""
+    console_blank(TIOCL_UNBLANKSCREEN)
+    for c in forced:
+        write(c, "detect")
+    time.sleep(1)
+    chvt(vt)
+    revive_login_screen()
+
+
+def restore():
+    """Undo what this script does to the screen, from whatever state it was left in.
+
+    Needs no memory of what happened: an output switched off here reads "disconnected", so every output
+    that doesn't read "connected" is set back to "detect" (that changes nothing for one that really is
+    unplugged), and the empty parking console is left for the login screen."""
+    console_blank(TIOCL_UNBLANKSCREEN)
+    for c in glob.glob("/sys/class/drm/card*-*/status"):
+        if read(c) != "connected":
+            write(c, "detect")
+    if active_vt() == PARKING_VT:
+        time.sleep(1)
+        if chvt(greeter_vt()):
+            revive_login_screen()
+
+
 class Input:
     """Notices key presses and mouse movement on any keyboard or mouse (without taking them)."""
 
@@ -138,6 +241,10 @@ class Input:
         return used
 
 
+if sys.argv[1:] == ["--restore"]:
+    restore()
+    sys.exit(0)
+
 forced = []
 parked_from = None  # the login screen's VT while we've switched away from it
 user_input = Input()
@@ -155,13 +262,8 @@ while True:
             console_blank(TIOCL_UNBLANKSCREEN)  # someone switched consoles themselves
             parked_from = None
         elif used:
-            # Back to the login screen, monitors first.
-            console_blank(TIOCL_UNBLANKSCREEN)
-            for c in forced:
-                write(c, "detect")
+            wake(forced, parked_from)
             forced = []
-            time.sleep(1)
-            subprocess.run(["chvt", parked_from], timeout=10)
             parked_from = None
             continue
     elif (time.monotonic() - user_input.last >= LOGIN_SCREEN_IDLE

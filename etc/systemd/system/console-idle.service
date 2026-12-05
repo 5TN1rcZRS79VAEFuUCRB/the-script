@@ -5,7 +5,11 @@ Description=Turn the monitors off when nobody is using the login screen
 After=console-blank.service
 
 [Service]
+# Whenever it goes away (the-script-update restarts it, or it crashes) while the monitors are parked,
+# nothing would wake them again; --restore puts the screen back.
+ExecStartPre=-/usr/local/libexec/console-idle --restore
 ExecStart=/usr/local/libexec/console-idle
+ExecStopPost=/usr/local/libexec/console-idle --restore
 Restart=on-failure
 
 [Install]

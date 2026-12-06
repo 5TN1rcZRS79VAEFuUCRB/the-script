@@ -479,6 +479,24 @@ if [ "$(cat /etc/hostname)" = arch-server ]; then
 		suspend-then-hibernate.target >/dev/null 2>&1 || warn "could not turn off suspend"
 fi
 
+# arch-server: the monitor turns off 1 minute after the lock screen goes idle (never while unlocked).
+# Noctalia merges every .toml in ~/.config/noctalia; a key press or mouse move turns it back on.
+NOCTALIA_HOST_TOML="$HOME/.config/noctalia/arch-server.toml"
+if [ "$(cat /etc/hostname)" = arch-server ]; then
+	say "arch-server: monitor off on the lock screen"
+	cat >"$NOCTALIA_HOST_TOML" <<'EOF'
+# Written by the-script's install.sh on arch-server only; changes here are overwritten.
+# Monitor off 60 s after the lock screen goes idle; timeout = 0 means never while unlocked.
+[idle.behavior.screen-off]
+action = "screen_off"
+enabled = true
+timeout = 0
+locked_timeout = 60
+EOF
+else
+	rm -f "$NOCTALIA_HOST_TOML"
+fi
+
 # ---------------------------------------------------------------- LibreWolf
 find_lw_profile() {
 	local base d

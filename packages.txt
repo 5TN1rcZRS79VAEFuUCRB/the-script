@@ -44,6 +44,9 @@ pipewire-alsa
 wireplumber
 libpulse
 rtkit
+gst-plugin-pipewire  # Tether: screen sharing
+gst-plugins-good     # Tether: the camera, sharing a single window
+gst-libav            # Tether: playing videos (H.264, HEVC, AAC)
 alsa-utils       # runs the UCM boot sequence at startup; without it the laptop mic-mute LED never follows mute
 
 # --- network ---

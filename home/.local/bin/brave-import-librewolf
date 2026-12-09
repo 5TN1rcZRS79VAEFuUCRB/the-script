@@ -67,8 +67,9 @@ def pending(why):
 
 
 def create_brave_profile():
-    """Brave makes its profile (and the history database) the first time it starts."""
-    subprocess.run(["timeout", "-s", "TERM", "20", "brave", "--headless=new", "--no-first-run", "about:blank"],
+    """Brave makes its profile (and the history database) the first time it starts. Headless Brave
+    uses a throwaway profile unless it is given the folder."""
+    subprocess.run(["timeout", "-s", "TERM", "20", "brave", "--headless=new", "--no-first-run", f"--user-data-dir={BRAVE}", "about:blank"],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(20):
         if os.path.exists(os.path.join(PROFILE, "History")) and not brave_running():

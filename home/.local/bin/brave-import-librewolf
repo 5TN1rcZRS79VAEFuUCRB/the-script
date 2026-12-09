@@ -8,6 +8,7 @@
 # nothing they would remove comes along.
 
 import configparser
+import fcntl
 import glob
 import json
 import os
@@ -46,7 +47,19 @@ def librewolf_profile():
 
 
 def librewolf_running(prof):
-    return os.path.lexists(os.path.join(prof, "lock"))
+    """LibreWolf holds a lock on .parentlock while it runs (its "lock" link stays after it closes)."""
+    try:
+        f = open(os.path.join(prof, ".parentlock"), "a")
+    except OSError:
+        return False
+    try:
+        fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.lockf(f, fcntl.LOCK_UN)
+        return False
+    except OSError:
+        return True
+    finally:
+        f.close()
 
 
 def brave_running():

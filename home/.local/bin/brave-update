@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+#
+# brave-update: installs Brave, or updates it when a newer version is out. Brave is not in Arch's own
+# repositories, so `pacman -Syu` never updates it: this builds brave-bin from the AUR (the package
+# Brave's own team maintains, which repackages Brave's official release from GitHub, checksum-checked)
+# and installs it with pacman. brave-update.timer runs it daily; install.sh runs it too.
+# A running Brave keeps the old version until it is restarted, then shows the new one.
+
+set -euo pipefail
+
+PKG=brave-bin
+BUILD="${XDG_CACHE_HOME:-$HOME/.cache}/brave-update"
+
+latest=$(curl -fsS --max-time 30 "https://aur.archlinux.org/rpc/v5/info?arg%5B%5D=$PKG" \
+	| python3 -c 'import json,sys; r=json.load(sys.stdin)["results"]; print(r[0]["Version"] if r else "")')
+[ -n "$latest" ] || { echo "brave-update: could not ask the AUR for $PKG's version" >&2; exit 1; }
+installed=$(pacman -Q "$PKG" 2>/dev/null | cut -d' ' -f2 || true)
+if [ -n "$installed" ] && [ "$(vercmp "$installed" "$latest")" -ge 0 ]; then
+	exit 0
+fi
+
+echo "brave-update: ${installed:-not installed} -> $latest"
+rm -rf "$BUILD"
+mkdir -p "$BUILD"
+git clone -q --depth 1 "https://aur.archlinux.org/$PKG.git" "$BUILD/$PKG"
+cd "$BUILD/$PKG"
+# --syncdeps installs any missing dependency from Arch's repositories (sudo needs no password here).
+makepkg --syncdeps --noconfirm --needed --clean >/dev/null
+sudo pacman -U --noconfirm --needed ./"$PKG"-*.pkg.tar.*
+cd /
+rm -rf "$BUILD"

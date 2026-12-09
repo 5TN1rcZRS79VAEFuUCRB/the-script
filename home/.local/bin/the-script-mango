@@ -11,7 +11,8 @@
 #   - dark style for GTK apps, Adwaita cursor (their colors come from the wallpaper through Noctalia)
 #   - the-script's wallpaper, once (Noctalia's settings change it afterwards)
 #   - Steam's overlay follows the display scale (steam-overlay-scale)
-#   - your Firefox profile copied into LibreWolf, if install.sh could not do it with a browser open
+#   - LibreWolf's bookmarks and history copied into Brave, if install.sh could not do it with a browser open
+#   - LibreWolf removed, if install.sh could not do it while it was open
 #   - once, on machines coming from GNOME (or an older desktop): the installer runs again now that the old
 #     desktop isn't running, to remove it
 
@@ -95,8 +96,16 @@ fi
 # Steam's overlay at the display scale.
 "$HOME/.local/bin/steam-overlay-scale" >/dev/null 2>&1 || true
 
-# install.sh copies the Firefox profile into LibreWolf only with both closed; if one was open, it is done now.
-[ -e "$STATE/the-script-librewolf-import-pending" ] && "$HOME/.local/bin/librewolf-import-firefox"
+# install.sh copies LibreWolf's bookmarks and history into Brave only with both closed; if one was open,
+# it is done now.
+[ -e "$STATE/the-script-brave-import-pending" ] && "$HOME/.local/bin/brave-import-librewolf"
+rm -f "$STATE/the-script-librewolf-import-pending"   # from the Firefox-to-LibreWolf switch
+
+# install.sh removes LibreWolf only while it is closed. If it was open, the updater runs it again now.
+if [ -e "$STATE/the-script-remove-librewolf" ] && ! pgrep -x librewolf >/dev/null; then
+	rm -f "$STATE/the-script-installed"
+	systemctl --user start --no-block the-script-update.service
+fi
 
 # install.sh leaves GNOME (and older desktops) installed while their session runs. Clearing the installed
 # commit makes the updater run it again now, and that run removes them.

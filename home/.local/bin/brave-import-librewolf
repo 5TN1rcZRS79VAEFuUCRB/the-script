@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+#
+# brave-import-librewolf: copies LibreWolf's bookmarks and browsing history into Brave, once.
+# Site logins (cookies) cannot be carried over between the two; passwords are in KeePassXC.
+# Both browsers must be closed: if one is open, this marks the import as pending and the-script-mango
+# runs it again at the next login. LibreWolf's own folder is left as it is.
+# history-cleaner-librewolf cleans LibreWolf's folder first, and history-cleaner cleans Brave after, so
+# nothing they would remove comes along.
+
+import configparser
+import glob
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+HOME = os.path.expanduser("~")
+STATE = os.path.join(HOME, ".local/state")
+DONE = os.path.join(STATE, "the-script-brave-imported")
+PENDING = os.path.join(STATE, "the-script-brave-import-pending")
+BRAVE = os.path.join(HOME, ".config/BraveSoftware/Brave-Browser")
+PROFILE = os.path.join(BRAVE, "Default")
+LW_ROOTS = [os.path.join(HOME, ".config/librewolf/librewolf"), os.path.join(HOME, ".librewolf")]
+EPOCH_DELTA = 11644473600 * 1000000  # Firefox counts microseconds from 1970, Chromium from 1601
+
+
+def librewolf_profile():
+    for root in LW_ROOTS:
+        ini = configparser.ConfigParser()
+        if not ini.read(os.path.join(root, "profiles.ini")):
+            continue
+        for sec in ini.sections():
+            if sec.startswith("Install") and "Default" in ini[sec]:
+                p = os.path.join(root, ini[sec]["Default"])
+                if os.path.exists(os.path.join(p, "places.sqlite")):
+                    return p
+        for p in glob.glob(os.path.join(root, "*.default-release")):
+            if os.path.exists(os.path.join(p, "places.sqlite")):
+                return p
+    return None
+
+
+def librewolf_running(prof):
+    return os.path.lexists(os.path.join(prof, "lock"))
+
+
+def brave_running():
+    lock = os.path.join(BRAVE, "SingletonLock")
+    try:
+        pid = int(os.readlink(lock).rpartition("-")[2])
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def pending(why):
+    os.makedirs(STATE, exist_ok=True)
+    open(PENDING, "w").close()
+    print(f"brave-import-librewolf: {why}; importing at the next login instead")
+    sys.exit(0)
+
+
+def create_brave_profile():
+    """Brave makes its profile (and the history database) the first time it starts."""
+    subprocess.run(["timeout", "-s", "TERM", "20", "brave", "--headless=new", "--no-first-run", "about:blank"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(20):
+        if os.path.exists(os.path.join(PROFILE, "History")) and not brave_running():
+            return True
+        time.sleep(1)
+    return os.path.exists(os.path.join(PROFILE, "History"))
+
+
+def import_history(places, n):
+    src = sqlite3.connect(places)
+    dst = sqlite3.connect(os.path.join(PROFILE, "History"), timeout=10)
+    have = {u for (u,) in dst.execute("select url from urls")}
+    rows = src.execute("""select p.id, p.url, p.title from moz_places p
+                          where p.url like 'http%' and exists (select 1 from moz_historyvisits v where v.place_id = p.id)""").fetchall()
+    for pid, url, title in rows:
+        if url in have or len(url) > 2048:
+            continue
+        visits = src.execute("""select visit_date, visit_type from moz_historyvisits
+                                where place_id = ? and visit_type not in (4, 8) order by visit_date""", (pid,)).fetchall()
+        if not visits:
+            continue
+        typed = sum(1 for _, t in visits if t == 2)
+        last = visits[-1][0] + EPOCH_DELTA
+        cur = dst.execute("insert into urls (url, title, visit_count, typed_count, last_visit_time, hidden) values (?, ?, ?, ?, ?, 0)",
+                          (url, title or "", len(visits), typed, last))
+        uid = cur.lastrowid
+        # Chromium's transition codes: link 0, typed 1, bookmark 2, reload 8; each visit its own chain.
+        core = {2: 1, 3: 2, 9: 8}
+        dst.executemany("insert into visits (url, visit_time, from_visit, transition, segment_id, visit_duration) values (?, ?, 0, ?, 0, 0)",
+                        [(uid, d + EPOCH_DELTA, 0x30000000 | core.get(t, 0)) for d, t in visits])
+        n["history"] += 1
+    dst.commit()
+    dst.close()
+    src.close()
+
+
+def import_bookmarks(places, n):
+    src = sqlite3.connect(places)
+    roots = {g: i for i, g in src.execute("select id, guid from moz_bookmarks where guid in ('toolbar_____', 'menu________', 'unfiled_____', 'mobile______')")}
+    path = os.path.join(PROFILE, "Bookmarks")
+    try:
+        data = json.load(open(path))
+    except (OSError, ValueError):
+        data = {"roots": {}, "version": 1}
+    data.pop("checksum", None)  # Brave recomputes it; a stale one only makes it log a warning
+    now = str(int(time.time() * 1000000) + EPOCH_DELTA)
+    for key, name, rid in [("bookmark_bar", "Bookmarks bar", "1"), ("other", "Other bookmarks", "2"), ("synced", "Mobile bookmarks", "3")]:
+        data["roots"].setdefault(key, {"children": [], "date_added": now, "date_modified": "0", "guid": str(uuid.uuid4()),
+                                       "id": rid, "name": name, "type": "folder"})
+    next_id = [1 + max([3] + [int(x["id"]) for x in walk(data["roots"])])]
+    have = {x.get("url") for x in walk(data["roots"])}
+
+    def node(bid, typ, title, fk, added):
+        nid = str(next_id[0]); next_id[0] += 1
+        base = {"date_added": str((added or 0) + EPOCH_DELTA), "guid": str(uuid.uuid4()), "id": nid, "name": title or ""}
+        if typ == 1:
+            url = src.execute("select url from moz_places where id = ?", (fk,)).fetchone()
+            if not url or url[0] in have:
+                return None
+            n["bookmarks"] += 1
+            return {**base, "type": "url", "url": url[0]}
+        kids = [c for c in (node(*r) for r in children(bid)) if c]
+        return {**base, "type": "folder", "children": kids, "date_modified": "0"} if kids else None
+
+    def children(bid):
+        return src.execute("select id, type, title, fk, dateAdded from moz_bookmarks where parent = ? and type in (1, 2) order by position", (bid,)).fetchall()
+
+    for guid, key in [("toolbar_____", "bookmark_bar"), ("menu________", "other"), ("unfiled_____", "other"), ("mobile______", "synced")]:
+        if guid in roots:
+            data["roots"][key]["children"] += [c for c in (node(*r) for r in children(roots[guid])) if c]
+    src.close()
+    if n["bookmarks"]:
+        with open(path + ".tmp", "w") as f:
+            json.dump(data, f, indent=3)
+        os.replace(path + ".tmp", path)
+
+
+def walk(x):
+    if isinstance(x, dict):
+        if "id" in x and "type" in x:
+            yield x
+        for v in x.values():
+            yield from walk(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from walk(v)
+
+
+def main():
+    if os.path.exists(DONE):
+        return
+    lw = librewolf_profile()
+    if not lw:
+        os.makedirs(STATE, exist_ok=True)
+        open(DONE, "w").close()
+        return
+    if librewolf_running(lw):
+        pending("LibreWolf is open")
+    if brave_running():
+        pending("Brave is open")
+    if not os.path.exists(os.path.join(PROFILE, "History")) and not create_brave_profile():
+        pending("Brave's profile could not be created")
+    # LibreWolf's folder stays as a backup: clean its last session first, as when it was the browser.
+    subprocess.run([os.path.join(HOME, ".local/bin/history-cleaner-librewolf")], check=False)
+    tmp = tempfile.mkdtemp()
+    try:
+        places = os.path.join(tmp, "places.sqlite")
+        src = sqlite3.connect(f"file:{os.path.join(lw, 'places.sqlite')}?mode=ro", uri=True)
+        out = sqlite3.connect(places)
+        src.backup(out)
+        out.close()
+        src.close()
+        n = {"history": 0, "bookmarks": 0}
+        import_bookmarks(places, n)
+        import_history(places, n)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    subprocess.run([os.path.join(HOME, ".local/bin/history-cleaner")], check=False)
+    os.makedirs(STATE, exist_ok=True)
+    open(DONE, "w").close()
+    try:
+        os.remove(PENDING)
+    except OSError:
+        pass
+    print(f"brave-import-librewolf: copied {n['bookmarks']} bookmarks and {n['history']} history pages from LibreWolf into Brave")
+
+
+if __name__ == "__main__":
+    main()

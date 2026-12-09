@@ -69,7 +69,9 @@ libnotify
 xdg-utils
 
 # --- apps ---
-librewolf        # the browser: Firefox with privacy defaults (librewolf/user.js changes a few)
+# the browser, Brave, comes from the AUR through brave-update (install.sh), not from this list
+base-devel                # brave-update builds Brave's AUR package with makepkg
+python-plyvel             # history-cleaner edits Brave's site storage (LevelDB) with it
 element-desktop
 python-pillow             # element-tray-icon resizes Element's tray icon with it
 keepassxc

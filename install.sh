@@ -497,54 +497,54 @@ else
 	rm -f "$NOCTALIA_HOST_TOML"
 fi
 
-# ---------------------------------------------------------------- LibreWolf
-find_lw_profile() {
-	local base d
-	for base in "$HOME/.config/librewolf/librewolf" "$HOME/.librewolf"; do
-		for d in "$base"/*.default-release; do
-			[ -d "$d" ] && { printf '%s\n' "$d"; return 0; }
-		done
+# ---------------------------------------------------------------- Brave
+# Brave replaced LibreWolf on 2026-12-09: YouTube stopped playing after ~40 seconds in LibreWolf (and
+# in other privacy-hardened Firefox builds), on every machine.
+say "Brave"
+# Brave is not in Arch's repositories: brave-update builds Brave's own AUR package, now and daily
+# after this (brave-update.timer), since pacman -Syu does not update it.
+"$HOME/.local/bin/brave-update" || warn "could not install or update Brave; run: brave-update"
+systemctl --user enable --now brave-update.timer >/dev/null 2>&1 || warn "could not enable brave-update.timer"
+if command -v brave >/dev/null; then
+	# Settings every profile gets: no Rewards, Wallet, VPN, AI chat, news or usage reports; passwords
+	# stay in KeePassXC (whose extension is installed by policy); notification and location requests
+	# blocked; Brave quits with its last window, so history-cleaner can run. The recommended ones (ask
+	# where to save downloads, no bookmarks bar) can be changed in Brave's settings.
+	sudo_place brave/policies.json /etc/brave/policies/managed/the-script.json
+	sudo_place brave/policies-recommended.json /etc/brave/policies/recommended/the-script.json
+	# The Always-visible extension; ~/.config/brave-flags.conf has Brave load it from here.
+	for f in brave/always-visible/*; do
+		sudo_place "$f" "/usr/local/share/the-script/brave/always-visible/${f##*/}"
 	done
-	return 1
-}
+	# KeePassXC-Browser in Brave talks to KeePassXC through this file (KeePassXC's own "Brave" switch
+	# in its browser settings writes the same one, and counts the browser as on when the file is there).
+	NM="$HOME/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/org.keepassxc.keepassxc_browser.json"
+	[ -e "$NM" ] || install -Dm644 brave/keepassxc-native-host.json "$NM"
+	# Once: LibreWolf's bookmarks and history, or at the next login if a browser is open now.
+	"$HOME/.local/bin/brave-import-librewolf" || warn "could not copy LibreWolf's bookmarks and history into Brave"
+	# Links opened from other programs (chat apps, the terminal) go to Brave.
+	{ xdg-settings set default-web-browser brave-browser.desktop &&
+		xdg-mime default brave-browser.desktop text/html x-scheme-handler/http x-scheme-handler/https; } \
+		|| warn "could not make Brave the default browser; run: xdg-settings set default-web-browser brave-browser.desktop"
+fi
 
-say "LibreWolf settings"
-if command -v librewolf >/dev/null; then
-	# Once: your Firefox profile (bookmarks, logins to sites, extensions) becomes LibreWolf's, or at the
-	# next login if a browser is open now. Firefox itself stays installed until you remove it.
-	"$HOME/.local/bin/librewolf-import-firefox" || warn "could not copy your Firefox profile into LibreWolf"
-	LW_PROFILE="$(find_lw_profile || true)"
-	if [ -z "$LW_PROFILE" ]; then
-		echo "No LibreWolf profile yet; starting LibreWolf headless once to create it..."
-		timeout 20 librewolf --headless --no-remote about:blank >/dev/null 2>&1 || true
-		LW_PROFILE="$(find_lw_profile || true)"
-	fi
-	if [ -n "$LW_PROFILE" ]; then
-		place librewolf/user.js "$LW_PROFILE/user.js"
-		# LibreWolf keeps its own rounded look; the square-corner userChrome.css from before is removed.
-		retire "$LW_PROFILE/chrome/userChrome.css"
-		echo "Installed user.js into $LW_PROFILE (restart LibreWolf to apply)"
+# LibreWolf's leftovers. Its folder (~/.config/librewolf) stays as a backup of its logins and history.
+sudo rm -f /etc/pacman.d/hooks/librewolf-policies.hook /usr/local/libexec/librewolf-policies \
+	/usr/local/share/the-script/librewolf-policies.json
+retire "$HOME/.local/bin/librewolf-import-firefox"
+if pacman -Qq librewolf >/dev/null 2>&1 && command -v brave >/dev/null; then
+	if pgrep -x librewolf >/dev/null; then
+		# Not while it is open; the-script-mango has the updater run this again once it is closed.
+		touch "$HOME/.local/state/the-script-remove-librewolf"
+		echo "LibreWolf is open; it is removed after it closes (or at the next login)"
+	elif sudo pacman -Rs --noconfirm librewolf >/dev/null; then
+		sudo rm -rf /etc/librewolf/policies
+		rm -f "$HOME/.local/state/the-script-remove-librewolf"
 	else
-		warn "could not find/create a LibreWolf profile. Start LibreWolf once, close it, then run:"
-		warn "  ./install.sh --no-packages"
+		warn "could not remove LibreWolf; run: sudo pacman -Rs librewolf"
 	fi
-	# Violentmonkey comes from a system-wide policy, so it is installed automatically the next time
-	# LibreWolf starts (uBlock Origin comes with LibreWolf). A policy file in /etc replaces LibreWolf's
-	# own instead of adding to it, so librewolf-policies merges the two, and a pacman hook merges them
-	# again after each LibreWolf update. Needs root because it lives in /etc.
-	# The Always-visible userscript ships in this repo, but Violentmonkey keeps its scripts in its
-	# own storage, which a policy cannot seed, so it is imported by hand once (see the line printed).
-	sudo_place librewolf/policies.json /usr/local/share/the-script/librewolf-policies.json
-	sudo_place usr/local/libexec/librewolf-policies /usr/local/libexec/librewolf-policies
-	sudo_place etc/pacman.d/hooks/librewolf-policies.hook /etc/pacman.d/hooks/librewolf-policies.hook
-	sudo /usr/local/libexec/librewolf-policies || warn "could not write LibreWolf's policies"
-	# Links opened from other programs (chat apps, the terminal) go to LibreWolf, not another installed browser.
-	{ xdg-settings set default-web-browser librewolf.desktop && xdg-mime default librewolf.desktop text/html; } \
-		|| warn "could not make LibreWolf the default browser; run: xdg-settings set default-web-browser librewolf.desktop"
-	echo "Violentmonkey will auto-install; if the userscript is not in it yet, open this in LibreWolf:"
-	echo "  file://$PWD/librewolf/always-visible.user.js   (Violentmonkey shows an install page)"
 else
-	warn "librewolf is not installed; skipping its settings"
+	rm -f "$HOME/.local/state/the-script-remove-librewolf"
 fi
 # At the login screen and on a text console (Ctrl+Alt+F2) nothing else turns the monitors off.
 # console-idle keeps them off while it is blanked (a DisplayPort monitor's hotplug on going to sleep
@@ -683,9 +683,9 @@ if pacman -Qq swayidle >/dev/null 2>&1; then   # only presence used it
 fi
 
 # ---------------------------------------------------------------- history cleaner
-# Deletes porn sites from LibreWolf's history, cookies and closed tabs each time it closes (it
-# locks its files while open), and at login. Nothing is blocked.
-say "History cleaner: porn sites removed from LibreWolf's history when it closes"
+# Deletes porn sites from Brave's history, cookies and closed tabs each time it closes (its files
+# can only be changed safely then), and at login. Nothing is blocked.
+say "History cleaner: porn sites removed from Brave's history when it closes"
 systemctl --user enable history-cleaner.service >/dev/null 2>&1 || warn "could not enable history-cleaner.service"
 if [ -n "${WAYLAND_DISPLAY:-}" ] || systemctl --user -q is-active graphical-session.target 2>/dev/null; then
 	systemctl --user restart history-cleaner.service || warn "could not start history-cleaner; run: systemctl --user restart history-cleaner"

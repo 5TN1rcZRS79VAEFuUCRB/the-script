@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
 #
-# history-cleaner: deletes porn sites from LibreWolf's history, cookies, site data, cache, search-box
-# entries and recently closed tabs. Nothing is blocked. LibreWolf locks its files while it runs, so
-# this cleans each time it closes (and at login): history-cleaner.service runs `history-cleaner
-# --watch`. `history-cleaner` alone cleans once, if LibreWolf is closed.
+# history-cleaner: deletes porn sites from Brave's history, cookies, site data, cache, form entries,
+# open and recently closed tabs. Nothing is blocked. Brave's files can only be changed safely while it
+# is closed, so this cleans each time it closes (and at login): history-cleaner.service runs
+# `history-cleaner --watch`. `history-cleaner` alone cleans once, if Brave is closed.
 #
 # Sites are StevenBlack's porn-only list (refreshed daily, cached in ~/.cache/history-cleaner) plus
 # EXTRA; subdomains count too. On 4chan only the boards 4chan marks not worksafe count. Searches
-# for porn on any search engine count as well.
+# for porn on any search engine count as well. Bookmarked pages stay.
 
-import configparser
-import fcntl
 import glob
 import json
 import os
 import re
 import shutil
+import socket
 import sqlite3
 import struct
 import sys
@@ -23,10 +22,14 @@ import time
 import urllib.parse
 import urllib.request
 
+import plyvel  # Brave's site storage is LevelDB (python-plyvel)
+
+DEFAULT_ROOT = os.path.expanduser("~/.config/BraveSoftware/Brave-Browser")
 LIST_URL = "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn-only/hosts"
 EXTRA = {"civitai.red"}
+# HISTORY_CLEANER_EXTRA (comma-separated sites) and HISTORY_CLEANER_ROOT (a Brave folder) are for testing.
+EXTRA |= set(filter(None, os.environ.get("HISTORY_CLEANER_EXTRA", "").split(",")))
 CACHE = os.path.expanduser("~/.cache/history-cleaner/porn-hosts")
-ROOTS = [os.path.expanduser("~/.config/librewolf/librewolf"), os.path.expanduser("~/.librewolf")]
 FOURCHAN = re.compile(r"(^|\.)(4chan\.org|4channel\.org|4cdn\.org)$")
 NSFW_BOARDS = set("aco b bant d e f gif h hc hm hr i ic pol r r9k s s4s soc t trash u wg y".split())
 SEARCH_KEYS = {"q", "query", "p", "search_query", "search", "text", "wd", "k"}
@@ -106,9 +109,13 @@ def any_porn_url(text):
 
 
 def origin_is_porn(origin):
-    """moz_perms / quota origins like https://www.redgifs.com^partitionKey=%28https%2Credgifs.com%29"""
+    """Origins and site patterns as Brave stores them: "https://www.site.com:443,*", "[*.]site.com",
+    "https_www.site.com_0" (IndexedDB folders), storage keys with a "^0https://site.com" top-level site."""
     origin = urllib.parse.unquote(origin or "")
-    return any(site_listed(h) for h in re.findall(r"https?(?:://|,)([a-z0-9.-]+)", origin, re.I))
+    hosts = re.findall(r"https?(?:://|,|_)([a-z0-9.-]+)", origin, re.I) + re.findall(r"\[\*\.\]([a-z0-9.-]+)", origin)
+    return any(site_listed(h) for h in hosts)
+
+
 
 
 # ---------------------------------------------------------------- databases
@@ -124,11 +131,18 @@ def open_db(path):
     return c
 
 
-def run(c, sql):
+def run(c, sql, args=()):
     try:
-        return c.execute(sql).rowcount
-    except sqlite3.OperationalError:  # table or column not in this LibreWolf version
+        return c.execute(sql, args).rowcount
+    except sqlite3.OperationalError:  # table or column not in this Brave version
         return 0
+
+
+def ids(c, sql):
+    try:
+        return [r[0] for r in c.execute(sql)]
+    except sqlite3.OperationalError:
+        return []
 
 
 def finish(c):
@@ -138,41 +152,93 @@ def finish(c):
     c.close()
 
 
-def clean_places(prof, n):
-    c = open_db(os.path.join(prof, "places.sqlite"))
+def bookmarked(prof):
+    """URLs in Brave's bookmarks, which stay in the history."""
+    out = set()
+    def walk(n):
+        if isinstance(n, dict):
+            if n.get("type") == "url" and n.get("url"):
+                out.add(n["url"])
+            for v in n.values():
+                walk(v)
+        elif isinstance(n, list):
+            for v in n:
+                walk(v)
+    try:
+        walk(json.load(open(os.path.join(prof, "Bookmarks"))))
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def clean_history(prof, n):
+    c = open_db(os.path.join(prof, "History"))
     if not c:
         return
-    ids = [r[0] for r in c.execute("select id from moz_places where porn_url(url) and id not in (select fk from moz_bookmarks where fk is not null)")]
-    if ids:
-        q = ",".join(map(str, ids))
-        n["history"] += len(ids)
-        for t, col in [("moz_historyvisits", "place_id"), ("moz_inputhistory", "place_id"), ("moz_annos", "place_id"),
-                       ("moz_places_metadata", "place_id")]:
-            run(c, f"delete from {t} where {col} in ({q})")
-        run(c, f"delete from moz_places where id in ({q})")
-        run(c, "delete from moz_origins where porn_host(host) and id not in (select origin_id from moz_places)")
+    keep = bookmarked(prof)
+    url_ids = [i for i, u in c.execute("select id, url from urls") if is_porn(u) and u not in keep]
+    url_ids += ids(c, "select url_id from keyword_search_terms where porn_text(term)")  # searches for porn
+    url_ids = sorted(set(url_ids))
+    if url_ids:
+        n["history"] += len(url_ids)
+        q = ",".join(map(str, url_ids))
+        visits = ",".join(map(str, ids(c, f"select id from visits where url in ({q})")))
+        if visits:
+            for t in ["visit_source", "content_annotations", "context_annotations", "clusters_and_visits"]:
+                run(c, f"delete from {t} where {'id' if t == 'visit_source' else 'visit_id'} in ({visits})")
+            run(c, f"delete from visits where id in ({visits})")
+        segs = ",".join(map(str, ids(c, f"select id from segments where url_id in ({q})")))
+        if segs:
+            run(c, f"delete from segment_usage where segment_id in ({segs})")
+            run(c, f"delete from segments where id in ({segs})")
+        run(c, f"delete from keyword_search_terms where url_id in ({q})")
+        run(c, f"delete from visited_links where link_url_id in ({q})")
+        run(c, f"delete from urls where id in ({q})")
+    run(c, "delete from visited_links where porn_url(top_level_url) or porn_url(frame_url)")
+    dl = ids(c, "select id from downloads where porn_url(tab_url) or porn_url(site_url) or porn_url(referrer) "
+                "or porn_url(tab_referrer_url)") + ids(c, "select id from downloads_url_chains where porn_url(url)")
+    if dl:
+        q = ",".join(map(str, set(dl)))
+        for t in ["downloads_url_chains", "downloads_slices"]:
+            run(c, f"delete from {t} where id in ({q})")
+        n["other"] += run(c, f"delete from downloads where id in ({q})")
     finish(c)
+    if url_ids:  # Brave rebuilds this from the history; it would otherwise keep porn links purple
+        for f in ["Visited Links"]:
+            try:
+                os.remove(os.path.join(prof, f))
+            except OSError:
+                pass
 
-    c = open_db(os.path.join(prof, "favicons.sqlite"))
+    c = open_db(os.path.join(prof, "Favicons"))
     if c:
-        pages = [r[0] for r in c.execute("select id from moz_pages_w_icons where porn_url(page_url)")]
-        if pages:
-            q = ",".join(map(str, pages))
-            run(c, f"delete from moz_icons_to_pages where page_id in ({q})")
-            run(c, f"delete from moz_pages_w_icons where id in ({q})")
-            run(c, "delete from moz_icons where porn_url(icon_url) and id not in (select icon_id from moz_icons_to_pages)")
+        run(c, "delete from icon_mapping where porn_url(page_url)")
+        gone = ",".join(map(str, ids(c, "select id from favicons where porn_url(url) and id not in (select icon_id from icon_mapping)")))
+        if gone:
+            run(c, f"delete from favicon_bitmaps where icon_id in ({gone})")
+            run(c, f"delete from favicons where id in ({gone})")
         finish(c)
 
 
 def clean_other_dbs(prof, n):
     for name, sqls in [
-        ("cookies.sqlite", ["delete from moz_cookies where porn_host(host) or porn_origin(originAttributes)"]),
-        ("permissions.sqlite", ["delete from moz_perms where porn_origin(origin)",
-                                "delete from moz_origin_interactions where porn_origin(origin)"]),
-        ("formhistory.sqlite", ["delete from moz_formhistory where porn_text(value)"]),
-        ("content-prefs.sqlite", ["delete from groups where porn_origin(name) or porn_host(name)"]),
-        ("bounce-tracking-protection.sqlite", ["delete from sites where porn_host(siteHost)"]),
-        ("storage.sqlite", ["delete from origin where porn_origin(origin)"]),
+        ("Cookies", ["delete from cookies where porn_host(host_key) or porn_origin(top_frame_site_key)"]),
+        ("Network/Cookies", ["delete from cookies where porn_host(host_key) or porn_origin(top_frame_site_key)"]),
+        ("Top Sites", ["delete from top_sites where porn_url(url)"]),
+        ("Shortcuts", ["delete from omni_box_shortcuts where porn_url(url) or porn_text(text) or porn_text(fill_into_edit)"]),
+        ("Network Action Predictor", ["delete from network_action_predictor where porn_url(url) or porn_text(user_text)",
+                                      "delete from resource_prefetch_predictor_host_redirect where porn_host(key)",
+                                      "delete from resource_prefetch_predictor_origin where porn_host(key) or porn_origin(key)",
+                                      "delete from lcp_critical_path_predictor where porn_host(key)"]),
+        ("Web Data", ["delete from autofill where porn_text(value)"]),
+        ("DIPS", ["delete from bounces where porn_host(site)", "delete from popups where porn_host(opener_site) or porn_host(popup_site)"]),
+        ("Reporting and NEL", ["delete from nel_policies where porn_host(origin_host) or porn_origin(network_anonymization_key)",
+                               "delete from reporting_endpoints where porn_host(origin_host)",
+                               "delete from reporting_endpoint_groups where porn_host(origin_host)"]),
+        ("Network/Reporting and NEL", ["delete from nel_policies where porn_host(origin_host)"]),
+        ("Shared Dictionary/db", ["delete from dictionaries where porn_origin(frame_origin) or porn_origin(top_frame_site) or porn_url(res_url)"]),
+        ("Trust Tokens", ["delete from trust_tokens where porn_origin(key)"]),
+        ("heavy_ad_intervention_opt_out.db", ["delete from previews_v1 where porn_host(host_name)"]),
     ]:
         c = open_db(os.path.join(prof, name))
         if not c:
@@ -182,225 +248,258 @@ def clean_other_dbs(prof, n):
         finish(c)
 
 
-def clean_storage(prof, n):
-    for d in glob.glob(os.path.join(prof, "storage", "*", "http*")):
-        if origin_is_porn(os.path.basename(d).replace("+++", "://")):
-            shutil.rmtree(d, ignore_errors=True)
-            n["other"] += 1
+# ---------------------------------------------------------------- JSON files
 
-
-def clean_service_workers(prof):
-    p = os.path.join(prof, "serviceworker.txt")
-    if not os.path.exists(p):
-        return
-    lines = open(p).read().split("\n")
-    recs, cur = [], []
-    for line in lines[1:]:
-        cur.append(line)
-        if line == "#":
-            recs.append(cur)
-            cur = []
-    kept = [r for r in recs if not any_porn_url("\n".join(r))]
-    if len(kept) != len(recs):
-        open(p, "w").write("\n".join(lines[:1] + [x for r in kept for x in r] + cur))
-
-
-# ---------------------------------------------------------------- session files (mozlz4)
-
-def lz4_decode(b):
-    if b[:8] != b"mozLz40\0":
-        raise ValueError("not mozlz4")
-    size = struct.unpack("<I", b[8:12])[0]
-    s, o, i = b[12:], bytearray(), 0
-    while i < len(s):
-        t = s[i]; i += 1
-        lit = t >> 4
-        if lit == 15:
-            while True:
-                x = s[i]; i += 1; lit += x
-                if x != 255:
-                    break
-        o += s[i:i + lit]; i += lit
-        if i >= len(s):
-            break
-        off = s[i] | s[i + 1] << 8; i += 2
-        m = t & 15
-        if m == 15:
-            while True:
-                x = s[i]; i += 1; m += x
-                if x != 255:
-                    break
-        m += 4
-        start = len(o) - off
-        for k in range(m):
-            o.append(o[start + k])
-    return bytes(o[:size])
-
-
-def lz4_encode(d):  # a single literal-only block: valid LZ4, just not compressed
-    out = bytearray(b"mozLz40\0" + struct.pack("<I", len(d)))
-    if len(d) < 15:
-        out.append(len(d) << 4)
-    else:
-        out.append(0xF0)
-        r = len(d) - 15
-        while r >= 255:
-            out.append(255); r -= 255
-        out.append(r)
-    return bytes(out + d)
-
-
-def drop(x):
-    """A history entry or closed tab whose pages are all porn."""
-    if not isinstance(x, dict):
-        return False
-    if "url" in x:
-        return any_porn_url(json.dumps(x))
-    ents = x.get("entries") or (x.get("state") or {}).get("entries")
-    return bool(ents) and all(isinstance(e, dict) and any_porn_url(json.dumps(e)) for e in ents)
-
-
-def prune(x):
+def prune_json(x):
+    """Drops list items and object entries that name a porn site."""
     if isinstance(x, dict):
-        for k in list(x):
-            x[k] = prune(x[k])
-        if isinstance(x.get("entries"), list) and isinstance(x.get("index"), int):
-            x["index"] = max(1, min(x["index"], len(x["entries"])))
-        return x
+        return {k: prune_json(v) for k, v in x.items() if not (origin_is_porn(k) or any_porn_url(k))}
     if isinstance(x, list):
-        return [prune(i) for i in x if not drop(i)]
+        return [prune_json(i) for i in x if not any_porn_url(json.dumps(i))]
     return x
 
 
-def clean_sessions(prof, n):
-    files = glob.glob(os.path.join(prof, "sessionstore*.jsonlz4")) + glob.glob(os.path.join(prof, "sessionstore-backups", "*"))
-    for f in files:
+def clean_json(prof, n):
+    for name in ["Preferences", "Network Persistent State", "Network/Network Persistent State"]:
+        p = os.path.join(prof, name)
         try:
-            raw = lz4_decode(open(f, "rb").read())
-            if not any_porn_url(raw.decode("utf-8", "replace")):
+            raw = open(p).read()
+        except OSError:
+            continue
+        data = json.loads(raw)
+        if name == "Preferences":  # only the per-site settings (permissions, zoom, Shields, engagement)
+            cs = data.get("profile", {}).get("content_settings", {})
+            new = prune_json(cs)
+            if new == cs:
                 continue
-            data = prune(json.loads(raw))
-        except Exception:
-            continue
-        with open(f + ".tmp", "wb") as out:
-            out.write(lz4_encode(json.dumps(data, separators=(",", ":")).encode()))
-        os.replace(f + ".tmp", f)
-        n["sessions"] += 1
+            data["profile"]["content_settings"] = new
+        else:
+            new = prune_json(data)
+            if new == data:
+                continue
+            data = new
+        with open(p + ".tmp", "w") as f:
+            json.dump(data, f, separators=(",", ":"))
+        os.replace(p + ".tmp", p)
+        n["other"] += 1
 
 
-# ---------------------------------------------------------------- cache2
+# ---------------------------------------------------------------- site storage
 
-def cache_key(path):
-    with open(path, "rb") as f:
-        data = f.read()
-    if len(data) < 4:
-        return ""
-    off = struct.unpack(">I", data[-4:])[0]
-    chunks = (off + 262143) // 262144
-    meta = off + 4 + 2 * chunks
-    if meta + 32 > len(data):
-        return ""
-    ver, key_size = struct.unpack(">I", data[meta:meta + 4])[0], struct.unpack(">I", data[meta + 24:meta + 28])[0]
-    start = meta + (32 if ver >= 2 else 28)
-    return data[start:start + key_size].decode("utf-8", "replace")
-
-
-def clean_cache(prof, n):
-    for root in glob.glob(os.path.expanduser(f"~/.cache/librewolf/*/{os.path.basename(prof)}/cache2")) + \
-                glob.glob(os.path.expanduser(f"~/.cache/librewolf/{os.path.basename(prof)}/cache2")):
-        removed = 0
-        for e in glob.glob(os.path.join(root, "entries", "*")):
-            try:
-                if any_porn_url(cache_key(e)):
-                    os.remove(e)
-                    removed += 1
-            except (OSError, struct.error):
-                pass
-        if removed:
-            try:
-                os.remove(os.path.join(root, "index"))  # rebuilt from the entries
-            except OSError:
-                pass
-            n["cache"] += removed
-
-
-# ---------------------------------------------------------------- profiles and locking
-
-def profiles():
-    out = []
-    for root in ROOTS:
-        ini = configparser.ConfigParser()
-        if not ini.read(os.path.join(root, "profiles.ini")):
-            continue
-        for sec in ini.sections():
-            if "Path" in ini[sec]:
-                p = ini[sec]["Path"]
-                p = os.path.join(root, p) if ini[sec].get("IsRelative", "1") == "1" else p
-                if os.path.isdir(p):
-                    out.append(p)
-    return out
-
-
-def take_lock(prof):
-    """LibreWolf holds a lock on .parentlock while it runs; holding it ourselves keeps it from
-    starting on this profile mid-clean."""
-    f = open(os.path.join(prof, ".parentlock"), "a")
+def clean_leveldb(path, n, drop_key):
+    if not os.path.isdir(path):
+        return
     try:
-        fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return f
-    except OSError:
-        f.close()
-        return None
-
-
-def clean(prof):
-    lock = take_lock(prof)
-    if not lock:
-        return False
+        db = plyvel.DB(path)
+    except Exception as e:
+        print(f"history-cleaner: could not open {path}: {e}", file=sys.stderr)
+        return
     try:
-        n = {"history": 0, "sessions": 0, "cache": 0, "other": 0}
-        clean_places(prof, n)
-        clean_other_dbs(prof, n)
-        clean_storage(prof, n)
-        clean_service_workers(prof)
-        clean_sessions(prof, n)
-        clean_cache(prof, n)
-        if any(n.values()):
-            print(f"history-cleaner: {os.path.basename(prof)}: removed {n['history']} history entries, "
-                  f"{n['cache']} cache files, {n['sessions']} session files cleaned, {n['other']} other records")
+        dead = [k for k, v in db if drop_key(k, v)]
+        extra = []
+        if "Session Storage" in path:  # a namespace entry points at a map of the page's data
+            for k in dead:
+                if k.startswith(b"namespace-"):
+                    extra += [mk for mk, _ in db.iterator(prefix=b"map-" + db.get(k, b"") + b"-")]
+        if not dead:
+            return
+        gone = set(dead + extra)
+        kept = [(k, v) for k, v in db if k not in gone]
     finally:
-        fcntl.lockf(lock, fcntl.LOCK_UN)
-        lock.close()
+        db.close()
+    # Deleted entries stay readable in LevelDB's files until a compaction happens to rewrite them, so
+    # the database is rebuilt from the entries that stay.
+    tmp = path + ".history-cleaner"
+    shutil.rmtree(tmp, ignore_errors=True)
+    new = plyvel.DB(tmp, create_if_missing=True, error_if_exists=True)
+    with new.write_batch() as b:
+        for k, v in kept:
+            b.put(k, v)
+    new.close()
+    shutil.rmtree(path)
+    os.rename(tmp, path)
+    n["other"] += len(dead)
+
+
+def key_text(k):
+    return k.decode("utf-8", "replace")
+
+
+def clean_storage(prof, n):
+    # Local Storage keys: "_https://site\x00\x01name", "META:https://site", "METAACCESS:https://site"
+    clean_leveldb(os.path.join(prof, "Local Storage", "leveldb"), n, lambda k, v: origin_is_porn(key_text(k)))
+    # Session Storage keys: "namespace-<id>-https://site/" -> map id
+    clean_leveldb(os.path.join(prof, "Session Storage"), n,
+                  lambda k, v: k.startswith(b"namespace-") and origin_is_porn(key_text(k)))
+    # Service worker registrations and their script cache
+    clean_leveldb(os.path.join(prof, "Service Worker", "Database"), n,
+                  lambda k, v: origin_is_porn(key_text(k)) or any_porn_url(v.decode("utf-8", "replace")))
+    # IndexedDB: one folder per origin, "https_www.site.com_0.indexeddb.leveldb" (and .blob)
+    for d in glob.glob(os.path.join(prof, "IndexedDB", "http*")):
+        if origin_is_porn(os.path.basename(d)):
+            shutil.rmtree(d, ignore_errors=True)
+            n["other"] += 1
+    # Cache Storage: one folder per origin, named by a hash; its index.txt names the origin
+    for d in glob.glob(os.path.join(prof, "Service Worker", "CacheStorage", "*")):
+        try:
+            idx = open(os.path.join(d, "index.txt"), "rb").read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        if any_porn_url(idx) or origin_is_porn(idx):
+            shutil.rmtree(d, ignore_errors=True)
+            n["other"] += 1
+    # Storage buckets (newer Brave): the quota database names each bucket's site; its data is in WebStorage/<id>
+    c = open_db(os.path.join(prof, "WebStorage", "QuotaManager"))
+    if c:
+        for bid in ids(c, "select id from buckets where porn_origin(storage_key) or porn_host(host)"):
+            shutil.rmtree(os.path.join(prof, "WebStorage", str(bid)), ignore_errors=True)
+            run(c, "delete from buckets where id = ?", (bid,))
+            n["other"] += 1
+        run(c, "delete from quota where porn_host(host)")
+        finish(c)
+
+
+# ---------------------------------------------------------------- open and recently closed tabs
+
+def clean_session_file(path):
+    """Session_* and Tabs_* files are a header and then records: a 2-byte length, a command byte and
+    its data. Records that name a porn page (a tab's history entry, a closed tab's page) are dropped;
+    Brave skips a tab or closed tab left with no pages."""
+    data = open(path, "rb").read()
+    if data[:4] != b"SNSS" or not any_porn_url(data.decode("latin-1")):
+        return False
+    out, i = bytearray(data[:8]), 8
+    while i + 2 <= len(data):
+        size = struct.unpack("<H", data[i:i + 2])[0]
+        rec = data[i:i + 2 + size]
+        if len(rec) < 2 + size:
+            break  # a torn last record; Brave ignores it too
+        body = rec[2:]
+        if not (any_porn_url(body.decode("latin-1")) or any_porn_url(body.decode("utf-16-le", "replace"))):
+            out += rec
+        i += 2 + size
+    with open(path + ".tmp", "wb") as f:
+        f.write(out)
+    os.replace(path + ".tmp", path)
     return True
 
 
-def running(prof):
-    lock = take_lock(prof)
-    if lock:
-        fcntl.lockf(lock, fcntl.LOCK_UN)
-        lock.close()
+def clean_sessions(prof, n):
+    for f in glob.glob(os.path.join(prof, "Sessions", "*")) + \
+             [os.path.join(prof, x) for x in ["Current Session", "Last Session", "Current Tabs", "Last Tabs"]]:
+        try:
+            if clean_session_file(f):
+                n["sessions"] += 1
+        except OSError:
+            pass
+    # Brave also keeps an encrypted copy, which this cannot read. When the readable files had porn
+    # in them, the encrypted copy goes, so Brave restores from the cleaned ones.
+    if n["sessions"]:
+        shutil.rmtree(os.path.join(prof, "Sessions_Encrypted"), ignore_errors=True)
+
+
+# ---------------------------------------------------------------- caches
+
+def clean_cache_dir(d, n):
+    """Simple-cache folders: each entry's first file starts with its key, the URLs it was fetched for."""
+    removed = 0
+    for e in glob.glob(os.path.join(d, "*_0")):
+        try:
+            with open(e, "rb") as f:
+                head = f.read(8192).decode("latin-1")
+        except OSError:
+            continue
+        if any_porn_url(head):
+            for sib in glob.glob(e[:-2] + "_*"):
+                try:
+                    os.remove(sib)
+                except OSError:
+                    pass
+            removed += 1
+    if removed:  # the index is rebuilt from the entries
+        for idx in [os.path.join(d, "index"), os.path.join(d, "index-dir")]:
+            shutil.rmtree(idx, ignore_errors=True) if os.path.isdir(idx) else (os.path.exists(idx) and os.remove(idx))
+        n["cache"] += removed
+
+
+def clean_caches(root, prof, n):
+    name = os.path.basename(prof)
+    bases = [prof]
+    if os.path.realpath(root) == os.path.realpath(DEFAULT_ROOT):
+        bases.append(os.path.join(os.path.expanduser("~/.cache/BraveSoftware/Brave-Browser"), name))
+    for b in bases:
+        for d in ["Cache/Cache_Data", "Code Cache/js", "Code Cache/wasm", "Service Worker/ScriptCache"]:
+            if os.path.isdir(os.path.join(b, d)):
+                clean_cache_dir(os.path.join(b, d), n)
+        for d in glob.glob(os.path.join(prof, "Service Worker", "CacheStorage", "*", "*")):
+            if os.path.isdir(d):
+                clean_cache_dir(d, n)
+
+
+# ---------------------------------------------------------------- profiles and running state
+
+def profiles(root):
+    out = []
+    for d in sorted(glob.glob(os.path.join(root, "*"))):
+        if os.path.basename(d) in ("System Profile", "Guest Profile"):
+            continue
+        if os.path.exists(os.path.join(d, "Preferences")) and os.path.exists(os.path.join(d, "History")):
+            out.append(d)
+    return out
+
+
+def running(root):
+    """Brave keeps a SingletonLock link, "<host>-<pid>", in its folder while it runs."""
+    try:
+        host, _, pid = os.readlink(os.path.join(root, "SingletonLock")).rpartition("-")
+    except OSError:
         return False
+    if host != socket.gethostname():
+        return True  # cannot tell; leave it alone
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (ValueError, ProcessLookupError):
+        return False
+    except PermissionError:
+        return True
+
+
+def clean(root):
+    if running(root):
+        return False
+    for prof in profiles(root):
+        n = {"history": 0, "sessions": 0, "cache": 0, "other": 0}
+        clean_history(prof, n)
+        clean_other_dbs(prof, n)
+        clean_json(prof, n)
+        clean_storage(prof, n)
+        clean_sessions(prof, n)
+        clean_caches(root, prof, n)
+        if any(n.values()):
+            print(f"history-cleaner: {os.path.basename(prof)}: removed {n['history']} history entries, "
+                  f"{n['cache']} cache entries, {n['sessions']} session files cleaned, {n['other']} other records")
     return True
 
 
 def main():
+    root = os.environ.get("HISTORY_CLEANER_ROOT", DEFAULT_ROOT)
     if "--watch" not in sys.argv:
         load_list()
-        for p in profiles():
-            if not clean(p):
-                print(f"history-cleaner: LibreWolf is open on {os.path.basename(p)}; close it first", file=sys.stderr)
+        if not clean(root):
+            print("history-cleaner: Brave is open; close it first", file=sys.stderr)
+            sys.exit(1)
         return
-    pending = set(profiles())  # clean everything once at login
+    pending = True  # clean once at login
     while True:
-        for p in profiles():
-            if running(p):
-                pending.add(p)
-            elif p in pending:
-                time.sleep(2)  # let LibreWolf finish writing its files
-                if not running(p):
-                    load_list()
-                    if clean(p):
-                        pending.discard(p)
+        if running(root):
+            pending = True
+        elif pending:
+            time.sleep(2)  # let Brave finish writing its files
+            if not running(root):
+                load_list()
+                if clean(root):
+                    pending = False
         time.sleep(5)
 
 

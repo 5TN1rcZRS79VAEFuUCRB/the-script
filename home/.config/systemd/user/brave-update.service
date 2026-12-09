@@ -1,0 +1,9 @@
+# Installs a newer Brave when one is out (see ~/.local/bin/brave-update); pacman -Syu does not.
+[Unit]
+Description=Update Brave from the AUR
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/brave-update
+Nice=10

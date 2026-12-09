@@ -2,7 +2,7 @@
 
 One command that sets up my Arch Linux desktop: the MangoWC compositor with the Noctalia shell, colors
 taken from the wallpaper, and every window full size. Tap Super to search and Alt+Tab to switch. It also
-sets up LibreWolf, KeePassXC with Syncthing, Tailscale and printing, and keeps itself up to date.
+sets up Brave, KeePassXC with Syncthing, Tailscale and printing, and keeps itself up to date.
 
 ## Install
 
@@ -67,12 +67,14 @@ keys is at the top of `~/.config/mango/config.conf`. Put your own changes in
   - Games and other X11 apps still get the screen's real resolution.
   - Steam's in-game overlay is scaled to match (`steam-overlay-scale`, which runs again after Steam
     updates; 64-bit games only).
-- LibreWolf
-  - Set as the default browser, with dark mode, no sponsored or AI features, and logins kept after
-    closing.
-  - uBlock Origin, Violentmonkey and Brave Search are added through a policy file.
-  - Your Firefox profile is copied in once.
-  - `history-cleaner` removes sites on a list from the history whenever LibreWolf closes.
+- Brave
+  - Set as the default browser (Super+B), dark with the desktop, with Shields blocking ads and trackers.
+  - A policy file turns off Rewards, Wallet, VPN, AI chat, Brave News and usage reports, leaves
+    passwords to KeePassXC (its extension is added), and blocks notification and location requests.
+  - `brave-update` installs Brave from the AUR and updates it daily, since `pacman -Syu` does not.
+  - The Always-visible extension (`brave/always-visible`) keeps background tabs running at full speed.
+  - LibreWolf's bookmarks and history are copied in once; LibreWolf is then removed (its folder stays).
+  - `history-cleaner` removes sites on a list from the history whenever Brave closes.
 - Apps
   - KeePassXC, kept in sync by Syncthing (pair devices yourself at http://127.0.0.1:8384).
   - Element, Proton VPN, and Anki with a pass/fail-only add-on.
@@ -106,7 +108,7 @@ tailnet at http://arch-server.tail9ce8cd.ts.net:8080.
 
 ## Changing it
 
-The installer copies files from `home/`, `etc/`, `usr/` and `librewolf/` onto the machine. To keep a
+The installer copies files from `home/`, `etc/`, `usr/` and `brave/` onto the machine. To keep a
 change, copy the file back into the repo and commit it. Every machine picks it up within 5 minutes.
 
 History: this setup used dwm (up to `a8ea1cd`), then niri (as `niri-script`), Plasma, GNOME, LXQt,

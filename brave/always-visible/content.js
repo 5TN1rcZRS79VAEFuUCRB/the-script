@@ -20,27 +20,28 @@
     } catch {} // cross-origin frame
   };
 
-  // One background clock for all realms. A backgrounded tab's own rAF/timers are throttled by
-  // the browser (rAF paused, timers clamped to >=1s) and a page script can't stop that — but a
-  // Web Worker's timer keeps near-real cadence, so we drive the page's rAF/timers off it.
-  const nativeSetTimeout = window.setTimeout.bind(window);
+  // One background clock for all realms, running only while the tab is really hidden. A hidden
+  // tab's own rAF is paused and its timers throttled (to once a second or less), and a page script
+  // can't stop that, but a Web Worker's timer keeps near-real cadence, so while hidden the page's
+  // rAF/timers are driven off it. While the tab is visible the clock is off and the browser's own
+  // timers and frames run everything, so pages behave and load exactly as they would without this.
   const ticks = new Set();
-  let heartbeatStarted = false;
-  const startHeartbeat = () => {
-    if (heartbeatStarted) return;
-    heartbeatStarted = true;
-    const run = () => { for (const t of ticks) { try { t(); } catch {} } };
-    try {
-      const url = URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),16)'], { type: 'text/javascript' }));
-      const w = new Worker(url);
-      URL.revokeObjectURL(url);
-      w.onmessage = run;
-    } catch {
-      // ponytail: Worker blocked (e.g. CSP worker-src). Native timer is throttled when hidden,
-      // so the pause reappears in the background; a reachable Worker is the only real fix.
-      const loop = () => { run(); nativeSetTimeout(loop, 16); };
-      loop();
+  let worker = null, workerTried = false;
+  const setHidden = (hidden) => {
+    if (!workerTried) {
+      workerTried = true;
+      try {
+        const src = 'let h;onmessage=e=>{clearInterval(h);if(e.data)h=setInterval(()=>postMessage(0),16)}';
+        const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+        worker = new Worker(url);
+        URL.revokeObjectURL(url);
+        worker.onmessage = () => { for (const t of ticks) { try { t(); } catch {} } };
+      } catch {
+        // ponytail: Worker blocked (CSP worker-src, as on GitHub). Then a hidden tab's timers stay
+        // throttled like in any browser; pages only still see a visible, focused window.
+      }
     }
+    if (worker) worker.postMessage(hidden);
   };
 
   const disguise = (win, fake, real) => {
@@ -71,6 +72,7 @@
     fnProto.toString = disguise(win, toString, nativeToString);
 
     const docProto = win.Document.prototype;
+    const nativeVisibility = Object.getOwnPropertyDescriptor(docProto, 'visibilityState').get;
     replaceGetter(win, docProto, 'hidden', () => false);
     replaceGetter(win, docProto, 'visibilityState', () => 'visible');
     const nativeHasFocus = docProto.hasFocus;
@@ -106,51 +108,93 @@
     for (const name of ['appendChild', 'insertBefore', 'replaceChild']) wrapInsert(win.Node.prototype, name);
     for (const name of ['append', 'prepend', 'before', 'after', 'replaceWith', 'insertAdjacentElement']) wrapInsert(win.Element.prototype, name);
 
-    // Run rAF and timers off the background clock so a hidden tab shows no frame/timer pause.
-    startHeartbeat();
+    // rAF and timers: the browser's own, plus the background clock while the tab is really hidden.
+    // Each callback runs once, from whichever comes first.
     const now = () => win.performance.now();
+    const realHidden = () => nativeVisibility.call(win.document) === 'hidden';
+    const nativeReportError = win.reportError;
+    const call = (cb, args) => {
+      try { Reflect.apply(cb, win, args); } catch (e) { nativeReportError ? Reflect.apply(nativeReportError, win, [e]) : console.error(e); }
+    };
 
-    const rafCbs = new Map();
+    const nRaf = win.requestAnimationFrame, nCaf = win.cancelAnimationFrame;
+    const frames = new Map();
     let rafSeq = 0;
-    const raf = { requestAnimationFrame(cb) { const id = ++rafSeq; rafCbs.set(id, cb); return id; } }.requestAnimationFrame;
-    const caf = { cancelAnimationFrame(id) { rafCbs.delete(id); } }.cancelAnimationFrame;
-    win.requestAnimationFrame = disguise(win, raf, win.requestAnimationFrame);
-    win.cancelAnimationFrame = disguise(win, caf, win.cancelAnimationFrame);
+    const runFrame = (id, t) => {
+      const f = frames.get(id);
+      if (!f) return;
+      frames.delete(id);
+      Reflect.apply(nCaf, win, [f.nid]);
+      call(f.cb, [t]);
+    };
+    const raf = { requestAnimationFrame(cb) {
+      if (typeof cb !== 'function') return Reflect.apply(nRaf, win, [cb]); // the browser's own TypeError
+      const id = ++rafSeq;
+      frames.set(id, { cb, nid: Reflect.apply(nRaf, win, [t => runFrame(id, t)]) });
+      return id;
+    } }.requestAnimationFrame;
+    const caf = { cancelAnimationFrame(id) {
+      const f = frames.get(id);
+      if (f) { Reflect.apply(nCaf, win, [f.nid]); frames.delete(id); }
+    } }.cancelAnimationFrame;
+    win.requestAnimationFrame = disguise(win, raf, nRaf);
+    win.cancelAnimationFrame = disguise(win, caf, nCaf);
     ticks.add(() => {
-      if (!rafCbs.size) return;
-      const t = now(), due = [...rafCbs.values()];
-      rafCbs.clear();
-      for (const cb of due) { try { cb(t); } catch {} }
+      if (!frames.size || !realHidden()) return;
+      const t = now();
+      for (const id of [...frames.keys()]) runFrame(id, t);
     });
 
-    // ponytail: resolution is now the ~16ms worker tick, so setTimeout(fn,0)/short delays fire a
-    // little later and batch per tick. Fine for throttle probes and animation; a page needing
-    // sub-frame timer precision would notice.
+    const nSetT = win.setTimeout, nSetI = win.setInterval, nClrT = win.clearTimeout, nClrI = win.clearInterval;
     const timers = new Map();
     let timerSeq = 0;
+    const fire = (id, fromClock) => {
+      const x = timers.get(id);
+      if (!x) return;
+      if (x.repeat) {
+        if (!fromClock && realHidden()) return; // while hidden the clock keeps the interval's pace
+        x.next = now() + x.d;
+      } else {
+        timers.delete(id);
+        Reflect.apply(nClrT, win, [x.nid]);
+      }
+      call(x.cb, x.args);
+    };
     const addTimer = (cb, delay, args, repeat) => {
-      if (typeof cb !== 'function') return 0;
       const d = Math.max(+delay || 0, 0), id = ++timerSeq;
-      timers.set(id, { cb, args, repeat, d, next: now() + d });
+      const x = { cb, args, repeat, d, next: now() + d };
+      x.nid = Reflect.apply(repeat ? nSetI : nSetT, win, [() => fire(id, false), d]);
+      timers.set(id, x);
       return id;
     };
-    const setT = { setTimeout(cb, delay, ...a) { return addTimer(cb, delay, a, false); } }.setTimeout;
-    const setI = { setInterval(cb, delay, ...a) { return addTimer(cb, delay, a, true); } }.setInterval;
-    const clrT = { clearTimeout(id) { timers.delete(id); } }.clearTimeout;
-    const clrI = { clearInterval(id) { timers.delete(id); } }.clearInterval;
-    win.setTimeout = disguise(win, setT, win.setTimeout);
-    win.setInterval = disguise(win, setI, win.setInterval);
-    win.clearTimeout = disguise(win, clrT, win.clearTimeout);
-    win.clearInterval = disguise(win, clrI, win.clearInterval);
+    // ponytail: a string callback (setTimeout("code")) goes straight to the browser and is not
+    // kept running while hidden; its id comes from the browser's own count, not ours.
+    const setT = { setTimeout(cb, delay, ...a) {
+      return typeof cb === 'function' ? addTimer(cb, delay, a, false) : Reflect.apply(nSetT, win, [cb, delay, ...a]);
+    } }.setTimeout;
+    const setI = { setInterval(cb, delay, ...a) {
+      return typeof cb === 'function' ? addTimer(cb, delay, a, true) : Reflect.apply(nSetI, win, [cb, delay, ...a]);
+    } }.setInterval;
+    const clear = (id) => {
+      const x = timers.get(id);
+      if (x) { Reflect.apply(x.repeat ? nClrI : nClrT, win, [x.nid]); timers.delete(id); }
+      else Reflect.apply(nClrT, win, [id]);
+    };
+    const clrT = { clearTimeout(id) { clear(id); } }.clearTimeout;
+    const clrI = { clearInterval(id) { clear(id); } }.clearInterval;
+    win.setTimeout = disguise(win, setT, nSetT);
+    win.setInterval = disguise(win, setI, nSetI);
+    win.clearTimeout = disguise(win, clrT, nClrT);
+    win.clearInterval = disguise(win, clrI, nClrI);
     ticks.add(() => {
+      if (!timers.size || !realHidden()) return;
       const t = now();
-      for (const [id, x] of timers) {
-        if (t >= x.next) {
-          if (x.repeat) x.next = t + x.d; else timers.delete(id);
-          try { x.cb(...x.args); } catch {}
-        }
-      }
+      for (const [id, x] of [...timers]) if (t >= x.next) fire(id, true);
     });
+
+    // The clock follows the tab's real visibility (seen here before the page's listeners are cut off).
+    setHidden(realHidden());
+    win.addEventListener('visibilitychange', () => setHidden(realHidden()), true);
 
     const block = e => e.stopImmediatePropagation();
 

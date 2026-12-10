@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Always visible",
-  "version": "6",
+  "version": "7",
   "description": "Pages always see a visible, focused window; background tabs keep full-speed timers and animation. Part of the-script.",
   "content_scripts": [
     {

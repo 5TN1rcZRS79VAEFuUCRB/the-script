@@ -30,6 +30,9 @@ time_format = "{:%-I:%M %p}"
 # apps opened from the launcher run in their own systemd scope, so a Noctalia restart (an update, a crash)
 # doesn't close every window you opened from it
 launch_apps_as_systemd_services = true
+# built-in polkit agent: the password prompt for KeePassXC quick unlock, pkexec, NetworkManager and the
+# like (off by default; without it they fail with "No Polkit authentication agent was available")
+polkit_agent = true
 
 [widget.clock]
 type = "clock"

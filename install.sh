@@ -81,6 +81,20 @@ sudo_place() { # src dest
 	echo "Installed $2"
 }
 
+add_pam_line() { # file type line: put line after the file's last "type" line, unless it has one for that module
+	local module tmp
+	module=$(awk '{print $3}' <<<"$3")
+	sudo grep -qE "^$2[[:space:]].*$module" "$1" 2>/dev/null && return 0
+	sudo test -e "$1" || return 0
+	tmp=$(mktemp)
+	sudo awk -v t="$2" -v l="$3" '{ a[NR] = $0; if ($1 == t) last = NR }
+		END { for (i = 1; i <= NR; i++) { print a[i]; if (i == last) print l } if (!last) print l }' "$1" > "$tmp"
+	sudo cp -a "$1" "$1.bak-$(date +%Y%m%d-%H%M%S)"
+	sudo install -m644 "$tmp" "$1"
+	rm -f "$tmp"
+	echo "Added to $1: $3"
+}
+
 
 # ---------------------------------------------------------------- passwordless sudo
 # the-script-update re-runs this installer unattended when a commit is pushed, so its sudo calls
@@ -457,6 +471,14 @@ EOF
 	# The greeter's own setup, once: a pam_systemd line for greetd and its settings in /var/lib/noctalia-greeter.
 	if ! sudo test -e /var/lib/noctalia-greeter/greeter.toml; then
 		sudo /usr/share/noctalia-greeter/setup_greeter_system.sh >/dev/null || warn "could not set up the Noctalia greeter"
+	fi
+	# The password typed at the login screen also unlocks the login keyring, so Noctalia, Brave, Element
+	# and the rest stop asking for it after every login (GDM did this; greetd needs the lines added). It
+	# works while the keyring's password is the login password; the passwd line keeps them the same.
+	if [ -e /usr/lib/security/pam_gnome_keyring.so ]; then
+		add_pam_line /etc/pam.d/greetd auth 'auth       optional     pam_gnome_keyring.so'
+		add_pam_line /etc/pam.d/greetd session 'session    optional     pam_gnome_keyring.so auto_start'
+		add_pam_line /etc/pam.d/passwd password 'password   optional     pam_gnome_keyring.so'
 	fi
 	# Noctalia may copy the wallpaper and colors to the login screen without asking for the password
 	# each time (a polkit rule for exactly that).

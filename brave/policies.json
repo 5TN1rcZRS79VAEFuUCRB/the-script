@@ -17,5 +17,14 @@
   "BackgroundModeEnabled": false,
   "ExtensionInstallForcelist": [
     "oboonakemofpalcgghocfoadofidjkkk;https://clients2.google.com/service/update2/crx"
-  ]
+  ],
+  "3rdparty": {
+    "extensions": {
+      "oboonakemofpalcgghocfoadofidjkkk": {
+        "settings": {
+          "passkeys": true
+        }
+      }
+    }
+  }
 }

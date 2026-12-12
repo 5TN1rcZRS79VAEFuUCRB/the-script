@@ -208,8 +208,13 @@
     // Hide the mouse leaving or re-entering the window. Moves between elements still fire,
     // so menus and hovers work. Touch is left alone because it always has no relatedTarget.
     const outside = e => e.relatedTarget === null && e.pointerType !== 'touch';
-    for (const ev of ['mouseout', 'mouseleave', 'pointerout', 'pointerleave', 'mouseover', 'mouseenter', 'pointerover', 'pointerenter']) {
-      win.addEventListener(ev, e => { if (outside(e)) block(e); }, true);
+    // Not on YouTube: its player keeps the controls up from a button's mouseover until its mouseout,
+    // so a hidden mouseout left the bar on screen for good in fullscreen.
+    const youtube = /(^|\.)youtube(-nocookie)?\.com$/.test(win.location.hostname || location.hostname);
+    if (!youtube) {
+      for (const ev of ['mouseout', 'mouseleave', 'pointerout', 'pointerleave', 'mouseover', 'mouseenter', 'pointerover', 'pointerenter']) {
+        win.addEventListener(ev, e => { if (outside(e)) block(e); }, true);
+      }
     }
   };
 

@@ -146,8 +146,10 @@
     });
 
     const nSetT = win.setTimeout, nSetI = win.setInterval, nClrT = win.clearTimeout, nClrI = win.clearInterval;
+    // Keyed by the browser's own timer ids, and pages get those same ids. With a count of our own,
+    // clearing a timer that had already fired reached the browser as some other live timer's id and
+    // killed that one (Jellyfin's player lost its interval and stopped loading after 9 seconds).
     const timers = new Map();
-    let timerSeq = 0;
     const fire = (id, fromClock) => {
       const x = timers.get(id);
       if (!x) return;
@@ -156,19 +158,18 @@
         x.next = now() + x.d;
       } else {
         timers.delete(id);
-        Reflect.apply(nClrT, win, [x.nid]);
+        Reflect.apply(nClrT, win, [id]);
       }
       call(x.cb, x.args);
     };
     const addTimer = (cb, delay, args, repeat) => {
-      const d = Math.max(+delay || 0, 0), id = ++timerSeq;
-      const x = { cb, args, repeat, d, next: now() + d };
-      x.nid = Reflect.apply(repeat ? nSetI : nSetT, win, [() => fire(id, false), d]);
-      timers.set(id, x);
+      const d = Math.max(+delay || 0, 0);
+      const id = Reflect.apply(repeat ? nSetI : nSetT, win, [() => fire(id, false), d]);
+      timers.set(id, { cb, args, repeat, d, next: now() + d });
       return id;
     };
     // ponytail: a string callback (setTimeout("code")) goes straight to the browser and is not
-    // kept running while hidden; its id comes from the browser's own count, not ours.
+    // kept running while hidden.
     const setT = { setTimeout(cb, delay, ...a) {
       return typeof cb === 'function' ? addTimer(cb, delay, a, false) : Reflect.apply(nSetT, win, [cb, delay, ...a]);
     } }.setTimeout;
@@ -176,9 +177,8 @@
       return typeof cb === 'function' ? addTimer(cb, delay, a, true) : Reflect.apply(nSetI, win, [cb, delay, ...a]);
     } }.setInterval;
     const clear = (id) => {
-      const x = timers.get(id);
-      if (x) { Reflect.apply(x.repeat ? nClrI : nClrT, win, [x.nid]); timers.delete(id); }
-      else Reflect.apply(nClrT, win, [id]);
+      timers.delete(+id);
+      Reflect.apply(nClrT, win, [id]); // clears intervals too: the browser keeps one list of ids
     };
     const clrT = { clearTimeout(id) { clear(id); } }.clearTimeout;
     const clrI = { clearInterval(id) { clear(id); } }.clearInterval;

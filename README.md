@@ -93,8 +93,6 @@ keys is at the top of `~/.config/mango/config.conf`. Put your own changes in
   - `discord-compress` shrinks a video to fit Discord's upload limit.
   - `mouse-dpi` measures a mouse's real DPI.
   - `webapp` opens a URL in its own browser window.
-  - `ccb`/`ccbench` compare Claude Code models and effort levels on your own sessions. They only run
-    where Claude Code is installed; see `ccbench --help`.
 - Console
   - The login screen and the text console turn the monitors off after 10 minutes of no key presses or mouse movement (the computer itself doesn't sleep).
 

@@ -713,34 +713,38 @@ if [ -n "${WAYLAND_DISPLAY:-}" ] || systemctl --user -q is-active graphical-sess
 	systemctl --user restart history-cleaner.service || warn "could not start history-cleaner; run: systemctl --user restart history-cleaner"
 fi
 
-# ---------------------------------------------------------------- cc-bench (Claude Code)
-# Benchmarks which Claude Code model + effort works best: `ccb` starts sessions on rotating settings,
-# the status line records plan-limit use, and cc-bench.timer grades finished sessions with Haiku
-# (see ~/.local/bin/ccbench). Only where Claude Code is installed. The status line and SessionStart
-# hook are merged into ~/.claude/settings.json; a status line you set yourself is left alone.
-if [ -x "$HOME/.local/bin/claude" ] || command -v claude >/dev/null; then
-	say "cc-bench: Claude Code model/effort benchmark"
-	mkdir -p "$HOME/.claude"
-	python3 - "$HOME/.claude/settings.json" <<'EOF' || warn "could not add cc-bench to ~/.claude/settings.json"
+# ---------------------------------------------------------------- cc-bench (removed)
+# The Claude Code model/effort benchmark (ccb, ccbench, cc-bench.timer) is gone: its timer is stopped,
+# its scripts and units retired, its status line and SessionStart hook taken out of
+# ~/.claude/settings.json, and its data in ~/.local/share/cc-bench deleted.
+systemctl --user disable --now cc-bench.timer >/dev/null 2>&1 || true
+retire "$HOME/.local/bin/ccb" "$HOME/.local/bin/ccbench" \
+	"$HOME/.config/systemd/user/cc-bench.service" "$HOME/.config/systemd/user/cc-bench.timer"
+systemctl --user daemon-reload >/dev/null 2>&1 || true
+rm -rf "$HOME/.local/share/cc-bench"
+if [ -f "$HOME/.claude/settings.json" ]; then
+	python3 - "$HOME/.claude/settings.json" <<'EOF' || warn "could not take cc-bench out of ~/.claude/settings.json"
 import json, os, sys
 p = sys.argv[1]
-d = json.load(open(p)) if os.path.exists(p) else {}
+d = json.load(open(p))
 before = json.dumps(d, sort_keys=True)
-sl = d.get("statusLine")
-if not sl or "ccbench" in sl.get("command", ""):
-    d["statusLine"] = {"type": "command", "command": "ccbench statusline", "padding": 0}
-hooks = d.setdefault("hooks", {}).setdefault("SessionStart", [])
-if not any("ccbench" in h.get("command", "") for e in hooks for h in e.get("hooks", [])):
-    hooks.append({"hooks": [{"type": "command", "command": "ccbench hook-session-start", "timeout": 5}]})
+if "ccbench" in (d.get("statusLine") or {}).get("command", ""):
+    del d["statusLine"]
+hooks = d.get("hooks", {})
+ss = [e for e in hooks.get("SessionStart", [])
+      if not any("ccbench" in h.get("command", "") for h in e.get("hooks", []))]
+if ss:
+    hooks["SessionStart"] = ss
+else:
+    hooks.pop("SessionStart", None)
+if not hooks:
+    d.pop("hooks", None)
 if json.dumps(d, sort_keys=True) != before:
     with open(p + ".tmp", "w") as f:
         json.dump(d, f, indent=2)
         f.write("\n")
     os.replace(p + ".tmp", p)
-    print("Added the cc-bench status line and hook to " + p)
 EOF
-	systemctl --user enable --now cc-bench.timer >/dev/null 2>&1 \
-		|| warn "could not start cc-bench.timer; run: systemctl --user enable --now cc-bench.timer"
 fi
 
 # ---------------------------------------------------------------- Steam overlay scale

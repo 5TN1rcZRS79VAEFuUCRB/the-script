@@ -63,7 +63,8 @@ keys is at the top of `~/.config/mango/config.conf`. Put your own changes in
   - Unused launchers are hidden from search.
 - Display
   - At the first login, each monitor gets its best resolution and refresh rate, at 125% scale on a laptop
-    or 1440p screen and 150% on 4K. You can change this in `~/.config/mango/monitors.conf`.
+    or 1440p screen and 150% on 4K. On a desktop, variable refresh rate (G-SYNC/FreeSync) is on too.
+    You can change all of this in `~/.config/mango/monitors.conf`.
   - Games and other X11 apps still get the screen's real resolution.
   - Steam's in-game overlay is scaled to match (`steam-overlay-scale`, which runs again after Steam
     updates; 64-bit games only).

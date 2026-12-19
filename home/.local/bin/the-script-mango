@@ -5,7 +5,9 @@
 # in place changes nothing.
 #
 #   - the monitors, once: each at its best resolution and refresh rate, 125% on a laptop or 1440p
-#     monitor, 150% on 4K, written to ~/.config/mango/monitors.conf (edit it to change them)
+#     monitor, 150% on 4K, written to ~/.config/mango/monitors.conf (edit it to change them);
+#     on a desktop (no battery) with variable refresh rate (G-SYNC/FreeSync) on, added once to
+#     monitors.conf written before that
 #   - the mouse and touchpad speed and acceleration GNOME had, once (~/.config/mango/input.conf)
 #   - X11 apps and games get the screen's real pixels (xwayland_ignore_scale) and the scale as a DPI
 #   - dark style for GTK apps, Adwaita cursor (their colors come from the wallpaper through Noctalia)
@@ -26,8 +28,10 @@ mkdir -p "$STATE"
 if [ ! -e "$MONITORS" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
 	# Right after login the compositor may not answer yet: wait for it (up to 15 s).
 	for _ in $(seq 15); do wlr-randr >/dev/null 2>&1 && break; sleep 1; done
-	wlr-randr --json 2>/dev/null | python3 -c '
-import json, sys
+	desktop=1; ls /sys/class/power_supply/BAT* >/dev/null 2>&1 && desktop=0
+	wlr-randr --json 2>/dev/null | DESKTOP=$desktop python3 -c '
+import json, os, sys
+vrr = ",vrr:1" if os.environ["DESKTOP"] == "1" else ""
 outs = [o for o in json.load(sys.stdin) if o.get("modes")]
 lines = ["# Monitors, written once by the-script-mango at the first login. Edit freely: mango reloads it.",
          "# monitor_rule=name:^CONNECTOR$,width:W,height:H,refresh:HZ,x:X,y:Y,scale:S", ""]
@@ -36,13 +40,20 @@ for o in sorted(outs, key=lambda o: (not o["name"].startswith("eDP"), o["name"])
     best = max(o["modes"], key=lambda m: (m["width"] * m["height"], m["refresh"]))
     w, h, hz, name = best["width"], best["height"], best["refresh"], o["name"]
     scale = 1.5 if w >= 3840 else 1.25 if w >= 2560 or name.startswith("eDP") else 1.0
-    lines.append(f"monitor_rule=name:^{name}$,width:{w},height:{h},refresh:{hz:.3f},x:{x},y:0,scale:{scale}")
+    lines.append(f"monitor_rule=name:^{name}$,width:{w},height:{h},refresh:{hz:.3f},x:{x},y:0,scale:{scale}{vrr}")
     x += int(w / scale)
 print("\n".join(lines))
 ' > "$MONITORS.tmp" && grep -q '^monitor_rule' "$MONITORS.tmp" && mv "$MONITORS.tmp" "$MONITORS" \
 		|| { rm -f "$MONITORS.tmp"; echo "the-script-mango: could not read the monitors; scale left at 100%" >&2; }
 	# mango reloads its config when a sourced file changes; this makes sure.
 	[ -e "$MONITORS" ] && mmsg dispatch reload_config >/dev/null 2>&1
+fi
+
+# Variable refresh rate on a desktop, once, for monitors.conf written before the-script turned it on
+# (GNOME and Hyprland had it; the Mango switch lost it). Set vrr:0 in monitors.conf to turn it off.
+if [ -e "$MONITORS" ] && [ ! -e "$STATE/the-script-mango-vrr" ] && ! ls /sys/class/power_supply/BAT* >/dev/null 2>&1; then
+	sed -i '/^monitor_rule=/{/vrr:/!s/$/,vrr:1/}' "$MONITORS" && touch "$STATE/the-script-mango-vrr"
+	[ -n "${WAYLAND_DISPLAY:-}" ] && mmsg dispatch reload_config >/dev/null 2>&1
 fi
 
 # ---------------------------------------------------------------- mouse and touchpad (first login)

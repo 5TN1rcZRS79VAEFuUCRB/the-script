@@ -749,7 +749,7 @@ fi
 
 # ---------------------------------------------------------------- Steam overlay scale
 # Steam's in-game overlay ignores the display scale (tiny at 4K); steam-overlay-scale fixes that at
-# login, and the .path unit re-applies it whenever a Steam update replaces the patched library.
+# login, and the .path unit re-applies it whenever a Steam update replaces a patched library.
 say "Steam overlay: follow the display scale"
 systemctl --user enable --now steam-overlay-scale.path \
 	|| warn "could not start steam-overlay-scale.path; after logging in run: systemctl --user enable --now steam-overlay-scale.path"

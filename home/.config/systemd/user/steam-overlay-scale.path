@@ -1,8 +1,9 @@
-# Steam replaces its overlay library on updates, which would undo steam-overlay-scale's patch.
+# Steam replaces its overlay libraries on updates, which would undo steam-overlay-scale's patch.
 [Unit]
-Description=Re-apply the Steam overlay scale when Steam updates its overlay library
+Description=Re-apply the Steam overlay scale when Steam updates its overlay libraries
 
 [Path]
+PathChanged=%h/.local/share/Steam/steamrt64/gameoverlayrenderer.so
 PathChanged=%h/.local/share/Steam/ubuntu12_64/gameoverlayrenderer.so
 
 [Install]

@@ -748,12 +748,37 @@ EOF
 fi
 
 # ---------------------------------------------------------------- Steam overlay scale
-# Steam's in-game overlay ignores the display scale (tiny at 4K); steam-overlay-scale fixes that at
-# login, and the .path unit re-applies it whenever a Steam update replaces the patched library.
+# Steam's in-game overlay ignores the display scale (tiny at 4K). overlay-scale.so (pkg/overlay-scale)
+# is preloaded into Steam and its games by the Steam launcher entry the-script-mango writes, and fixes
+# the scale in memory. It replaces steam-overlay-scale, which patched Steam's overlay library on disk:
+# Steam refuses to start games when that library's signature doesn't match ("Corrupt file signature").
 say "Steam overlay: follow the display scale"
-systemctl --user enable --now steam-overlay-scale.path \
-	|| warn "could not start steam-overlay-scale.path; after logging in run: systemctl --user enable --now steam-overlay-scale.path"
-"$HOME/.local/bin/steam-overlay-scale" || warn "could not patch Steam's overlay scale; run steam-overlay-scale to see why"
+mkdir -p "$HOME/.local/lib"
+if [ ! "$HOME/.local/lib/overlay-scale.so" -nt pkg/overlay-scale/overlay-scale.c ]; then
+	gcc -O2 -shared -fPIC -o "$HOME/.local/lib/overlay-scale.so.tmp" pkg/overlay-scale/overlay-scale.c \
+		&& mv "$HOME/.local/lib/overlay-scale.so.tmp" "$HOME/.local/lib/overlay-scale.so" \
+		|| warn "could not build overlay-scale.so (is gcc installed?)"
+fi
+systemctl --user disable --now steam-overlay-scale.path >/dev/null 2>&1 || true
+retire "$HOME/.local/bin/steam-overlay-scale" "$HOME"/.config/systemd/user/steam-overlay-scale.{path,service}
+# Put back the 4 bytes steam-overlay-scale changed, so Steam's own copies match their signatures again.
+python3 -I - "$HOME"/.local/share/Steam/{ubuntu12_64,steamrt64}/gameoverlayrenderer.so <<'EOF2' || true
+import os, re, sys
+for p in sys.argv[1:]:
+    try:
+        d = bytearray(open(p, "rb").read())
+    except OSError:
+        continue
+    for m in re.finditer(rb"\x48\xb8(....)\xff\xff\xff\xff", d, re.S):
+        tail = d[m.end():m.end() + 0x80]
+        if m.group(1) != b"\0\0\0\0" and re.search(rb"\xc7[\x87\x83]....\x00\x00\x00\x40\x48\x89[\x87\x83]|\x48\x89\x87\x04\x01\x00\x00", tail, re.S):
+            d[m.start(1):m.end(1)] = b"\0\0\0\0"
+            open(p + ".tmp", "wb").write(d)
+            os.chmod(p + ".tmp", 0o755)
+            os.replace(p + ".tmp", p)
+            print("restored Steam's", p)
+            break
+EOF2
 
 # ---------------------------------------------------------------- OBS replay buffer (removed)
 # Desktops used to start OBS hidden at login with a replay buffer, saved by Alt+F10 (obs-clip). That

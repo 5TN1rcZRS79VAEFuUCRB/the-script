@@ -12,7 +12,7 @@
 #   - X11 apps and games get the screen's real pixels (xwayland_ignore_scale) and the scale as a DPI
 #   - dark style for GTK apps, Adwaita cursor (their colors come from the wallpaper through Noctalia)
 #   - the-script's wallpaper, once (Noctalia's settings change it afterwards)
-#   - Steam's overlay follows the display scale (steam-overlay-scale)
+#   - Steam's overlay follows the display scale: a Steam launcher entry that preloads overlay-scale.so
 #   - LibreWolf's bookmarks and history copied into Brave, if install.sh could not do it with a browser open
 #   - LibreWolf removed, if install.sh could not do it while it was open
 #   - once, on machines coming from GNOME (or an older desktop): the installer runs again now that the old
@@ -104,8 +104,15 @@ if [ ! -e "$STATE/the-script-mango-wallpaper" ] && [ -e "$HOME/.local/share/wall
 	done
 fi
 
-# Steam's overlay at the display scale.
-"$HOME/.local/bin/steam-overlay-scale" >/dev/null 2>&1 || true
+# Steam's overlay at the display scale: a copy of Steam's launcher entry that starts it with
+# overlay-scale.so preloaded (install.sh builds it). Rewritten when Steam's own entry changes.
+STEAM_DESKTOP="$HOME/.local/share/applications/steam.desktop"
+if [ -e /usr/share/applications/steam.desktop ] && [ -e "$HOME/.local/lib/overlay-scale.so" ] \
+	&& [ ! "$STEAM_DESKTOP" -nt /usr/share/applications/steam.desktop ]; then
+	mkdir -p "${STEAM_DESKTOP%/*}"
+	sed "s#^Exec=/usr/bin/steam#Exec=env LD_PRELOAD=$HOME/.local/lib/overlay-scale.so /usr/bin/steam#" \
+		/usr/share/applications/steam.desktop > "$STEAM_DESKTOP"
+fi
 
 # install.sh copies LibreWolf's bookmarks and history into Brave only with both closed; if one was open,
 # it is done now.

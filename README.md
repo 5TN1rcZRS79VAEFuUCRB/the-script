@@ -66,8 +66,8 @@ keys is at the top of `~/.config/mango/config.conf`. Put your own changes in
     or 1440p screen and 150% on 4K. On a desktop, variable refresh rate (G-SYNC/FreeSync) is on too.
     You can change all of this in `~/.config/mango/monitors.conf`.
   - Games and other X11 apps still get the screen's real resolution.
-  - Steam's in-game overlay is scaled to match (`steam-overlay-scale`, which runs again after Steam
-    updates; 64-bit games only).
+  - Steam's in-game overlay is scaled to match, when Steam is started from the app launcher
+    (`overlay-scale.so`, preloaded by its launcher entry; Steam's files are not changed).
 - Brave
   - Set as the default browser (Super+B), dark with the desktop, with Shields blocking ads and trackers.
   - A policy file turns off Rewards, Wallet, VPN, AI chat, Brave News and usage reports, leaves

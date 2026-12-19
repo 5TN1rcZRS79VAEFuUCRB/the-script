@@ -8,7 +8,8 @@ opens full size over them, and a half goes back to full size when its partner cl
 
 A fullscreen window stays above everything only while it is the one used last: Alt+Tab puts it behind
 the window switched to, and it is still fullscreen on the way back (stock mango kept it on top, so
-switching away changed nothing on screen).
+switching away changed nothing on screen; mango 0.19.17 took it out of fullscreen
+instead).
 
 Also handles xdg_toplevel.move (title bars of client-side decorated apps: GTK, Firefox), which mango
 ignored, so title bars can be dragged at all.
@@ -30,9 +31,9 @@ diff -ruN a/include/mango/manage/client.h b/include/mango/manage/client.h
  	bool drag_to_tile;
 +	/* monocle: -1 dragged to the left half, 1 to the right half, 0 full size */
 +	int32_t snap_side;
- 	bool scratchpad_switching_mon;
- 	bool scratchpad_tagin;
- 	bool fake_no_border;
+ 	bool drag_state_saved;
+ 	bool drag_was_fullscreen;
+ 	bool drag_was_maximizescreen;
 @@ -396,6 +399,8 @@
  void handle_client_destroy(struct wl_listener *listener, void *data);
  void handle_client_request_fullscreen(struct wl_listener *listener, void *data);
@@ -98,6 +99,21 @@ diff -ruN a/src/input/pointer.c b/src/input/pointer.c
  	} else if (!border_resize || moved) {
  		apply_window_snap(gc);
  	}
+diff -ruN a/src/layout/arrange.c b/src/layout/arrange.c
+--- a/src/layout/arrange.c
++++ b/src/layout/arrange.c
+@@ -1153,7 +1153,10 @@
+ 
+ 	wl_list_for_each(c, &server.clients, link) {
+ 		bool visible = VISIBLEON(c, m);
+-		if (!only_calculate && !workspace_overview_is_capturing_layout_on(m) &&
++		/* monocle (the-script): a fullscreen window stays fullscreen behind
++		 * the one switched to, and is still fullscreen on the way back */
++		if (!only_calculate && !is_monocle_layout(m) &&
++			!workspace_overview_is_capturing_layout_on(m) &&
+ 			VISIBLEON(m->sel, m) && !ISFULLSCREEN(m->sel) &&
+ 			!m->sel->isoverlay &&
+ 			!(config.float_full_to_top && m->sel->isfloating) &&
 diff -ruN a/src/layout/horizontal.c b/src/layout/horizontal.c
 --- a/src/layout/horizontal.c
 +++ b/src/layout/horizontal.c

@@ -134,6 +134,12 @@ if todo keys; then
 	keys org.kde.spectacle.desktop _launch $((SHIFT + PRINT))
 	finished keys
 fi
+# Screenshots go to the clipboard as well as to a file.
+if todo screenshot-clipboard; then
+	kwriteconfig6 --file spectaclerc --group General --key clipboardGroup PostScreenshotCopyImage
+	kwriteconfig6 --file spectaclerc --group General --key autoSaveImage true
+	finished screenshot-clipboard
+fi
 # Meta on its own (0x01000022) is a shortcut like any other: it opens the app menu. Its own step, because
 # it was the search's at first.
 if todo menu-key; then

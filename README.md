@@ -43,7 +43,7 @@ first.
 | Terminal, files, browser | `Super+Enter`, `Super+E`, `Super+B` |
 | Lock, power menu | `Super+L`, `Super+Escape` |
 | Clipboard history | `Super+V` |
-| Screenshot | `Print` (all monitors), `Super+Shift+S` (a region) |
+| Screenshot | `Print` (all monitors), `Super+Shift+S` (a region); saved and copied to the clipboard |
 
 Change these, and anything else, in System Settings. the-script sets each of them once, at the first
 login, and leaves your changes alone after that.

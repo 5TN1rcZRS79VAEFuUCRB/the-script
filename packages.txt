@@ -2,7 +2,7 @@
 # Blank lines and # comments are ignored.
 
 # --- desktop: KDE Plasma ---
-plasma-desktop            # the desktop: taskbar, search (tap Super), notifications, lock screen
+plasma-desktop            # the desktop: taskbar, app menu (tap Super), search (Alt+Space), notifications, lock screen
 plasma-workspace
 kwin                      # its window manager
 plasma-login-manager      # the login screen

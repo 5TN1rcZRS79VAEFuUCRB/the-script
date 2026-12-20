@@ -345,7 +345,7 @@ fi
 # nothing of it is touched (Mango reloads its settings as they change, and its login screen started it):
 # the-script-plasma runs this installer again at the first Plasma login, and then it all goes.
 MANGO_PENDING="$HOME/.local/state/the-script-remove-mango"
-MANGO_PKGS=(mangowm mangowm-debug noctalia noctalia-greeter greetd foot foot-terminfo xdg-desktop-portal-wlr wlr-randr
+MANGO_PKGS=(mangowm mangowm-debug noctalia noctalia-greeter greetd greetd-agreety foot foot-terminfo xdg-desktop-portal-wlr wlr-randr
 	grim slurp nautilus gnome-text-editor loupe adw-gtk-theme qt5ct qt6ct)
 mapfile -t MANGO_PKGS < <(not_listed $(pacman -Qq "${MANGO_PKGS[@]}" 2>/dev/null || true))
 # This one now: the user manager would hand it to Plasma, whose apps would then look for qt6ct.
@@ -362,7 +362,7 @@ else
 	for f in "$HOME"/.config/gtk-{3,4}.0/gtk.css; do
 		[ -e "$f" ] && sed -i '/noctalia\.css/d' "$f"
 	done
-	rm -f "$HOME"/.local/state/the-script-{mango-*,qt5ct,qt6ct,patched}
+	rm -rf "$HOME"/.local/state/the-script-{mango-*,qt5ct,qt6ct,patched}   # patched is a folder
 	if [ ${#MANGO_PKGS[@]} -gt 0 ]; then
 		say "Removing Mango and Noctalia"
 		mapfile -t keep < <(pacman -Qq $(listed packages.txt) 2>/dev/null || true)
@@ -785,7 +785,7 @@ cat <<EOF
 Next steps:
   1. Restart, and log in. Coming from an older desktop of this repo, the first Plasma login removes it
      in the background (a notification says if that fails).
-  2. Tap Super to search for apps, Alt+Tab to switch windows, Super+Enter a terminal, Super+B the
+  2. Tap Super for the app menu, Alt+Tab to switch windows, Super+Enter a terminal, Super+B the
      browser. The README lists the keys; change them in System Settings > Shortcuts.
   3. Monitors: the first login picks each one's best mode and a scale (125% laptop/1440p, 150% 4K);
      change them in System Settings > Display.

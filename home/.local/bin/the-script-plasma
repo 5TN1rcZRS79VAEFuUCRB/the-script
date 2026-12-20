@@ -10,7 +10,7 @@
 #     when one is dragged to the left or right edge; nothing in the top-left corner
 #   - the keys (listed in the README)
 #   - Breeze Dark, the-script's wallpaper (lock screen too), the black Adwaita cursor
-#   - tap Super for search (KRunner), in the middle of the screen
+#   - tap Super for the app menu; Alt+Space for search (KRunner), in the middle of the screen
 #   - the taskbar: launcher, pinned apps and open windows on the left, tray and a 12-hour clock on the right
 #   - the mouse and touchpad speed Mango had
 #   - Steam's overlay follows the display scale: a Steam launcher entry that preloads overlay-scale.so
@@ -132,10 +132,13 @@ if todo keys; then
 	keys org.kde.spectacle.desktop FullScreenScreenShot $PRINT
 	keys org.kde.spectacle.desktop RectangularRegionScreenShot $((META + SHIFT + 0x53))   # Meta+Shift+S
 	keys org.kde.spectacle.desktop _launch $((SHIFT + PRINT))
-	# Meta on its own is a shortcut like any other: taken from the menu, given to the search.
-	keys plasmashell 'activate application launcher' $((ALT + F1))
-	keys org.kde.krunner.desktop _launch $((0x01000022)) $((ALT + 0x20)) $((ALT + F1 + 1)) $((0x01000092))
 	finished keys
+fi
+# Meta on its own (0x01000022) is a shortcut like any other: it opens the app menu. Its own step, because
+# it was the search's at first.
+if todo menu-key; then
+	keys org.kde.krunner.desktop _launch $((ALT + 0x20)) $((ALT + F1 + 1)) $((0x01000092))   # Alt+Space, Alt+F2, Search
+	keys plasmashell 'activate application launcher' $((0x01000022)) $((ALT + F1)) && finished menu-key
 fi
 
 # ---------------------------------------------------------------- look

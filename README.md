@@ -1,7 +1,7 @@
 # the-script
 
 One command that sets up my Arch Linux desktop: KDE Plasma with a dark theme and every window full size.
-Tap Super to search and Alt+Tab to switch. It also sets up Brave, KeePassXC with Syncthing, Tailscale and
+Tap Super for the app menu and Alt+Tab to switch. It also sets up Brave, KeePassXC with Syncthing, Tailscale and
 printing, and keeps itself up to date.
 
 ## Install
@@ -30,7 +30,8 @@ first.
 
 | Action | Keys |
 | --- | --- |
-| Search for apps, files, math, emoji | tap `Super` |
+| App menu (type to search) | tap `Super` |
+| Search for apps, files, math, emoji | `Alt+Space` |
 | Switch windows | `Alt+Tab`, `Alt+Shift+Tab` |
 | Two windows side by side | drag a title bar to the left or right edge, or `Super+Left`, `Super+Right`; drag it back to the middle for full size |
 | Move a window from anywhere in it | `Super` + drag |

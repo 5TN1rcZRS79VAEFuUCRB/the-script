@@ -3,6 +3,6 @@
 # system one; Hidden=true kept it out of the menu but not out of Plasma's search.
 [Desktop Entry]
 Type=Application
-Name=Qt6 Settings
+Name=KWrite
 Exec=true
 NoDisplay=true

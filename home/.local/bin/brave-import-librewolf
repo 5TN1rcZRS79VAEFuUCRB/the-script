@@ -2,7 +2,7 @@
 #
 # brave-import-librewolf: copies LibreWolf's bookmarks and browsing history into Brave, once.
 # Site logins (cookies) cannot be carried over between the two; passwords are in KeePassXC.
-# Both browsers must be closed: if one is open, this marks the import as pending and the-script-mango
+# Both browsers must be closed: if one is open, this marks the import as pending and the-script-plasma
 # runs it again at the next login. LibreWolf's own folder is left as it is.
 # history-cleaner-librewolf cleans LibreWolf's folder first, and history-cleaner cleans Brave after, so
 # nothing they would remove comes along.

@@ -8,7 +8,7 @@
 # console is blanked this switches the connected outputs off in the kernel (status "off"), so there is
 # nothing to light; a key press unblanks the console and the outputs go back to "detect".
 #
-# Graphical login screen (Noctalia's greeter): it can't turn the monitors off itself. After 10 minutes
+# Graphical login screen (Plasma's): it can't turn the monitors off itself. After 10 minutes
 # with no key press or mouse movement there, this switches to an empty text console and blanks it (so
 # the above keeps the monitors off), and the first key press or mouse movement switches back to the
 # login screen. The computer never sleeps.
@@ -20,7 +20,7 @@
 # woke the screen again. `console-idle --restore` undoes everything this script does to the screen; the
 # service runs it before it starts and after it stops, however it stopped. The login screen's compositor
 # also sometimes doesn't take its monitor back after the switch, and then stays dark; waking restarts
-# greetd (nobody is logged in at the login screen) when no monitor is lit a few seconds after the switch.
+# it (nobody is logged in at the login screen) when no monitor is lit a few seconds after the switch.
 
 import fcntl
 import glob
@@ -100,7 +100,7 @@ def login_screen_showing():
 
 
 def greeter_vt():
-    """The VT the graphical login screen runs on (greetd's vt, 1 unless configured otherwise)."""
+    """The VT the graphical login screen runs on (1 unless logind says otherwise)."""
     try:
         out = subprocess.run(["loginctl", "list-sessions", "--no-legend"],
                              capture_output=True, text=True, timeout=5).stdout
@@ -163,7 +163,7 @@ def revive_login_screen():
         time.sleep(0.5)
     if login_screen_showing():
         try:
-            subprocess.run(["systemctl", "restart", "greetd.service"], timeout=60)
+            subprocess.run(["systemctl", "restart", "display-manager.service"], timeout=60)
         except (OSError, subprocess.SubprocessError):
             pass
 

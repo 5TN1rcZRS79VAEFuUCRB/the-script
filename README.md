@@ -1,8 +1,8 @@
 # the-script
 
-One command that sets up my Arch Linux desktop: the MangoWC compositor with the Noctalia shell, colors
-taken from the wallpaper, and every window full size. Tap Super to search and Alt+Tab to switch. It also
-sets up Brave, KeePassXC with Syncthing, Tailscale and printing, and keeps itself up to date.
+One command that sets up my Arch Linux desktop: KDE Plasma with a dark theme and every window full size.
+Tap Super to search and Alt+Tab to switch. It also sets up Brave, KeePassXC with Syncthing, Tailscale and
+printing, and keeps itself up to date.
 
 ## Install
 
@@ -15,8 +15,8 @@ cd the-script
 ./install.sh
 ```
 
-Then restart, and log in from the Noctalia login screen. If the machine had GNOME before, the first login
-removes it in the background. Leftovers from older versions of this repo get cleaned up as well.
+Then restart and log in to Plasma. If the machine had an older version of this repo (MangoWC, GNOME or
+LXQt), the first login removes that desktop in the background.
 
 | Option | What it does |
 | --- | --- |
@@ -32,40 +32,37 @@ first.
 | --- | --- |
 | Search for apps, files, math, emoji | tap `Super` |
 | Switch windows | `Alt+Tab`, `Alt+Shift+Tab` |
-| Two windows side by side | drag a title bar to the left or right edge; drag it back to the middle for full size |
+| Two windows side by side | drag a title bar to the left or right edge, or `Super+Left`, `Super+Right`; drag it back to the middle for full size |
 | Move a window from anywhere in it | `Super` + drag |
 | Close | `Super+Q`, `Alt+F4` |
-| Fullscreen, float | `Super+F`, `Super+Space` |
-| See all windows | `Super+Tab` |
-| Resize a floating window | `Super` + right-drag |
+| Fullscreen | `Super+F` |
+| Make a window smaller, or full size again | `Super+Space` |
+| Resize a window that isn't full size | `Super` + right-drag |
+| See all windows | `Super+Tab`, `Super+W` |
 | Terminal, files, browser | `Super+Enter`, `Super+E`, `Super+B` |
 | Lock, power menu | `Super+L`, `Super+Escape` |
 | Clipboard history | `Super+V` |
 | Screenshot | `Print` (all monitors), `Super+Shift+S` (a region) |
 
-The desktop has one workspace, and windows open full size with no gaps or outlines. The full list of
-keys is at the top of `~/.config/mango/config.conf`. Put your own changes in
-`~/.config/mango/local.conf`, which the-script never touches.
+Change these, and anything else, in System Settings. the-script sets each of them once, at the first
+login, and leaves your changes alone after that.
 
 ## What it sets up
 
 - Desktop
-  - MangoWC, built with a small patch (`pkg/mangowm/`) that adds the drag-to-edge split and makes
-    Alt+Tab work from fullscreen windows. `pkg/build-patched.sh` rebuilds it whenever Arch updates
-    Mango.
-  - Noctalia: the bar, launcher, notifications, control center, lock screen and login screen (greetd).
-  - foot (terminal), Files, Text Editor and Image Viewer.
+  - KDE Plasma on Wayland, with its login screen (Plasma Login Manager), which uses the desktop's monitor
+    and mouse settings.
+  - New windows open full size. A small KWin script (`the-script-halves`) does the side-by-side pairs:
+    put one window on a half and the window used before it takes the other.
+  - The taskbar has pinned apps and open windows on the left, and the tray and a 12-hour clock on the right.
+  - Konsole (terminal), Dolphin (files), KWrite (text) and Gwenview (images).
 - Look
-  - A 12-hour clock, and bigger terminal text than foot's default.
-  - Colors come from the wallpaper and follow it if you change it. They cover the bar, the lock and login
-    screens, the terminal, GTK and Qt apps, and the Alt+Tab switcher.
+  - Breeze Dark, the black Adwaita cursor, and bigger terminal text.
   - The wallpaper is a photo by Antoine Lamielle (see License).
   - Unused launchers are hidden from search.
 - Display
   - At the first login, each monitor gets its best resolution and refresh rate, at 125% scale on a laptop
-    or 1440p screen and 150% on 4K. On a desktop, variable refresh rate (G-SYNC/FreeSync) is on too.
-    You can change all of this in `~/.config/mango/monitors.conf`.
-  - Games and other X11 apps still get the screen's real resolution.
+    or 1440p screen and 150% on 4K. Variable refresh rate (G-SYNC/FreeSync) is on for fullscreen apps only.
   - Steam's in-game overlay is scaled to match, when Steam is started from the app launcher
     (`overlay-scale.so`, preloaded by its launcher entry; Steam's files are not changed).
 - Brave
@@ -111,7 +108,7 @@ The installer copies files from `home/`, `etc/`, `usr/` and `brave/` onto the ma
 change, copy the file back into the repo and commit it. Every machine picks it up within 5 minutes.
 
 History: this setup used dwm (up to `a8ea1cd`), then niri (as `niri-script`), Plasma, GNOME, LXQt,
-Hyprland and GNOME again before moving to MangoWC.
+Hyprland, GNOME again and MangoWC before coming back to Plasma.
 
 ## License
 

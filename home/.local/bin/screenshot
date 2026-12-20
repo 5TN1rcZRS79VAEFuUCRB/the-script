@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 #
-# screenshot: save a screenshot of the whole screen (every monitor) without a dialog, with grim.
+# screenshot: save a screenshot of the whole screen (every monitor) without a dialog, with Spectacle.
 #
 #   screenshot [FILE]   save to FILE (default: ./screenshot-<time>.png) and print its path
 #
-# For a region or one window, use Super+Shift+S or Noctalia's screenshot buttons instead.
+# For a region or one window, use Super+Shift+S or open Spectacle instead.
 
 set -euo pipefail
 dest=$(realpath -m "${1:-screenshot-$(date +%Y%m%d-%H%M%S).png}")
-grim "$dest"
+spectacle -b -n -f -o "$dest" >/dev/null 2>&1
+# Spectacle can return before the file is written.
+for _ in $(seq 50); do [ -s "$dest" ] && break; sleep 0.1; done
+[ -s "$dest" ] || { echo "screenshot: nothing was saved" >&2; exit 1; }
 echo "$dest"

@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+#
+# the-script-plasma: Plasma settings that need a running session, run at every login
+# (~/.config/autostart/the-script-plasma.desktop). Each step is done once (a file in ~/.local/state
+# remembers it), so whatever you change afterwards in System Settings is kept.
+#
+#   - the monitors: best resolution and refresh rate, 125% on a laptop or 1440p monitor, 150% on 4K;
+#     variable refresh rate only while something is fullscreen ("always" makes the desktop stutter)
+#   - windows: every new one fills the screen; a KWin script (the-script-halves) pairs two side by side
+#     when one is dragged to the left or right edge; nothing in the top-left corner
+#   - the keys (listed in the README)
+#   - Breeze Dark, the-script's wallpaper (lock screen too), the black Adwaita cursor
+#   - tap Super for search (KRunner), in the middle of the screen
+#   - the taskbar: launcher, pinned apps and open windows on the left, tray and a 12-hour clock on the right
+#   - the mouse and touchpad speed Mango had
+#   - Steam's overlay follows the display scale: a Steam launcher entry that preloads overlay-scale.so
+#   - what install.sh had to leave for later (an old desktop that was running, a browser that was open)
+
+set -uo pipefail
+
+STATE="$HOME/.local/state"
+WALLPAPER="$HOME/.local/share/wallpapers/the-script.jpg"
+APPLETSRC="$HOME/.config/plasma-org.kde.plasma.desktop-appletsrc"
+MANGO="$HOME/.config/mango"
+PINNED=applications:systemsettings.desktop,preferred://filemanager,applications:org.kde.konsole.desktop,preferred://browser,applications:io.element.Element.desktop
+mkdir -p "$STATE"
+# install.sh runs this too; one at a time.
+exec 9>"$STATE/the-script-plasma.lock"
+flock -w 180 9 || exit 1
+
+todo() { [ ! -e "$STATE/the-script-plasma-$1" ]; }
+finished() { touch "$STATE/the-script-plasma-$1"; }
+laptop() { compgen -G '/sys/class/power_supply/BAT*' >/dev/null; }
+js() { qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$1"; }
+
+# ---------------------------------------------------------------- monitors
+# Mango's scale (~/.config/mango/monitors.conf) is carried over where there is one.
+if todo monitors; then
+	mapfile -t args < <(kscreen-doctor -j | MANGO="$MANGO/monitors.conf" python3 -c '
+import json, os, re, sys
+old = {}
+try:
+    for line in open(os.environ["MANGO"]):
+        n, s = re.search(r"name:\^([^$]+)\$", line), re.search(r"scale:([0-9.]+)", line)
+        if line.startswith("monitor_rule=") and n and s:
+            old[n[1]] = s[1]
+except OSError:
+    pass
+for o in json.load(sys.stdin)["outputs"]:
+    if not o.get("connected") or not o.get("modes"):
+        continue
+    best = max(o["modes"], key=lambda m: (m["size"]["width"] * m["size"]["height"], m["refreshRate"]))
+    w, name, best_id = best["size"]["width"], o["name"], best["id"]
+    scale = old.get(name) or (1.5 if w >= 3840 else 1.25 if w >= 2560 or name.startswith("eDP") else 1)
+    print(f"output.{name}.mode.{best_id}")
+    print(f"output.{name}.scale.{scale}")
+    if o.get("vrrPolicy") is not None:
+        print(f"output.{name}.vrrpolicy.automatic")
+')
+	[ ${#args[@]} -gt 0 ] && kscreen-doctor "${args[@]}" >/dev/null && finished monitors
+fi
+
+# ---------------------------------------------------------------- mouse and touchpad
+# KWin remembers these per device; [Defaults] is for mice plugged in later. 1 in Mango's input.conf is
+# flat (no acceleration).
+if todo input; then
+	v() { sed -n "s/^$1=//p" "$MANGO/input.conf" 2>/dev/null | tail -1; }
+	mp=$(v mouse_accel_profile); ms=$(v mouse_accel_speed); ts=$(v trackpad_accel_speed)
+	[ "${mp:-1}" = 1 ] && flat=true || flat=false
+	kwriteconfig6 --file kcminputrc --group Libinput --group Defaults --group Pointer \
+		--key PointerAccelerationProfile "$([ $flat = true ] && echo 1 || echo 2)"
+	kwriteconfig6 --file kcminputrc --group Libinput --group Defaults --group Pointer \
+		--key PointerAcceleration -- "${ms:-0}"
+	kwriteconfig6 --file kcminputrc --group Keyboard --key NumLock 0   # on
+	dev() { gdbus call --session -d org.kde.KWin -o "$1" -m org.freedesktop.DBus.Properties."$2" org.kde.KWin.InputDevice "${@:3}" 2>/dev/null; }
+	for p in $(qdbus6 org.kde.KWin | grep '^/org/kde/KWin/InputDevice/event'); do
+		if [[ $(dev "$p" Get touchpad) == *true* ]]; then
+			dev "$p" Set pointerAcceleration "<double ${ts:-0}>" >/dev/null
+			dev "$p" Set tapToClick '<true>' >/dev/null
+		elif [[ $(dev "$p" Get pointer) == *true* ]]; then
+			$flat && dev "$p" Set pointerAccelerationProfileFlat '<true>' >/dev/null
+			dev "$p" Set pointerAcceleration "<double ${ms:-0}>" >/dev/null
+		fi
+	done
+	finished input
+fi
+
+# ---------------------------------------------------------------- windows
+if todo windows; then
+	k() { kwriteconfig6 --file kwinrc "$@"; }
+	k --group Windows --key Placement Maximizing
+	k --group Plugins --key the-script-halvesEnabled true
+	k --group Effect-overview --key BorderActivate 9   # 9 is no screen edge
+	# Plasma holds notifications back while anything is fullscreen (a video, a game); show them anyway.
+	kwriteconfig6 --notify --file plasmanotifyrc --group DoNotDisturb --key WhenFullscreen false
+	# Programs left open aren't started again at the next login.
+	kwriteconfig6 --file ksmserverrc --group General --key loginMode emptySession
+	qdbus6 org.kde.KWin /KWin org.kde.KWin.reconfigure >/dev/null 2>&1
+	# KWin's own reconfigure leaves the effect's corner in place; reloading the effect drops it.
+	qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect overview >/dev/null 2>&1
+	finished windows
+fi
+
+# ---------------------------------------------------------------- keys
+# kglobalaccel takes Qt key codes: a letter is its ASCII code, plus these. No keys clears a shortcut.
+META=$((0x10000000)) ALT=$((0x08000000)) SHIFT=$((0x02000000))
+TAB=$((0x01000001)) RETURN=$((0x01000004)) ESC=$((0x01000000)) PRINT=$((0x01000009)) F1=$((0x01000030))
+keys() { # component action keys...
+	local c=$1 a=$2; shift 2
+	local list; list=$(printf '([%s],),' "$@"); list="[${list%,}]"
+	[ $# -gt 0 ] || list="@a(ai) []"
+	gdbus call --session -d org.kde.kglobalaccel -o /kglobalaccel \
+		-m org.kde.KGlobalAccel.setForeignShortcutKeys "['$c','$a','','']" "$list" >/dev/null
+}
+if todo keys; then
+	# First what Plasma has on these keys.
+	keys plasmashell 'manage activities'                      # Meta+Q
+	keys plasmashell 'next activity'                          # Meta+Tab
+	keys org_kde_powerdevil powerProfile                      # Meta+B
+	keys kwin 'Walk Through Windows' $((ALT + TAB))           # Meta+Tab too
+	keys kwin 'Walk Through Windows (Reverse)' $((ALT + SHIFT + TAB))
+	keys kwin 'Window Close' $((ALT + F1 + 3)) $((META + 0x51))       # Alt+F4, Meta+Q
+	keys kwin 'Window Fullscreen' $((META + 0x46))                    # Meta+F
+	keys kwin 'Window Maximize' $((META + 0x20)) $((META + 0x01000016))   # Meta+Space, Meta+PgUp
+	keys kwin Overview $((META + TAB)) $((META + 0x57))               # Meta+Tab, Meta+W
+	keys ksmserver 'Log Out' $((0x0C000000 + 0x01000007)) $((META + ESC))   # Ctrl+Alt+Del, Meta+Esc
+	keys org.kde.konsole.desktop _launch $((META + RETURN)) $((0x0C000000 + 0x54))   # Meta+Enter, Ctrl+Alt+T
+	# Brave has no shortcut of its own, so it has to be made known first.
+	gdbus call --session -d org.kde.kglobalaccel -o /kglobalaccel \
+		-m org.kde.KGlobalAccel.doRegister "['brave-browser.desktop','_launch','','']" >/dev/null
+	keys brave-browser.desktop _launch $((META + 0x42))               # Meta+B
+	keys org.kde.spectacle.desktop FullScreenScreenShot $PRINT
+	keys org.kde.spectacle.desktop RectangularRegionScreenShot $((META + SHIFT + 0x53))   # Meta+Shift+S
+	keys org.kde.spectacle.desktop _launch $((SHIFT + PRINT))
+	# Meta on its own is a shortcut like any other: taken from the menu, given to the search.
+	keys plasmashell 'activate application launcher' $((ALT + F1))
+	keys org.kde.krunner.desktop _launch $((0x01000022)) $((ALT + 0x20)) $((ALT + F1 + 1)) $((0x01000092))
+	finished keys
+fi
+
+# ---------------------------------------------------------------- look
+put() { # schema key value: only if it differs
+	[ "$(gsettings get "$1" "$2" 2>/dev/null)" = "$3" ] || gsettings set "$1" "$2" "$3"
+}
+put org.gnome.desktop.interface clock-format "'12h'"   # 12-hour times in GTK apps too
+
+if todo theme && plasma-apply-lookandfeel -a org.kde.breezedark.desktop >/dev/null; then
+	# Bigger text in the terminal, as before.
+	kwriteconfig6 --file konsolerc --group "Desktop Entry" --key DefaultProfile the-script.profile
+	finished theme
+fi
+if todo cursor && plasma-apply-cursortheme Adwaita-cursors >/dev/null; then finished cursor; fi
+
+# ---------------------------------------------------------------- search
+# Apps, settings and the calculator come first; files, windows and recent documents follow. Baloo indexes
+# only file names in Desktop, Documents, Music, Pictures and Videos.
+if todo search; then
+	k() { kwriteconfig6 --file krunnerrc "$@"; }
+	k --group General --key FreeFloating true
+	k --group General --key ActivateWhenTypingOnDesktop true
+	k --group General --key historyBehavior CompletionSuggestion
+	k --group Plugins --group Favorites --key plugins krunner_services,krunner_systemsettings,calculator
+	for r in krunner_kwin krunner_plasma-desktop krunner_keys helprunner krunner_appstream; do
+		k --group Plugins --key "${r}Enabled" false
+	done
+	kwriteconfig6 --file baloofilerc --group General --key folders \
+		"$(printf "$HOME/%s/," Desktop Documents Music Pictures Videos | sed 's/,$//')"
+	kwriteconfig6 --file baloofilerc --group General --key "only basic indexing" true
+	balooctl6 purge >/dev/null 2>&1   # drop the old index of everything; it rebuilds by itself
+	kwriteconfig6 --file kuriikwsfilterrc --group General --key DefaultWebShortcut duckduckgo
+	pkill -x -u "$(id -u)" krunner   # D-Bus starts it again with the new settings
+	finished search
+fi
+
+# ---------------------------------------------------------------- left over from install.sh
+# Steam's overlay at the display scale: a copy of Steam's launcher entry that starts it with
+# overlay-scale.so preloaded (install.sh builds it). Rewritten when Steam's own entry changes.
+STEAM_DESKTOP="$HOME/.local/share/applications/steam.desktop"
+if [ -e /usr/share/applications/steam.desktop ] && [ -e "$HOME/.local/lib/overlay-scale.so" ] \
+	&& [ ! "$STEAM_DESKTOP" -nt /usr/share/applications/steam.desktop ]; then
+	mkdir -p "${STEAM_DESKTOP%/*}"
+	sed "s#^Exec=/usr/bin/steam#Exec=env LD_PRELOAD=$HOME/.local/lib/overlay-scale.so /usr/bin/steam#" \
+		/usr/share/applications/steam.desktop > "$STEAM_DESKTOP"
+fi
+
+# install.sh copies LibreWolf's bookmarks and history into Brave only with both closed.
+[ -e "$STATE/the-script-brave-import-pending" ] && "$HOME/.local/bin/brave-import-librewolf"
+
+# It also leaves an old desktop installed while that runs, and LibreWolf while it is open. Clearing the
+# installed commit makes the updater run it again now, and that run removes them.
+again=0
+[ -e "$STATE/the-script-remove-mango" ] && ! pgrep -x mango >/dev/null && again=1
+[ -e "$STATE/the-script-remove-gnome" ] && ! pgrep -x gnome-shell >/dev/null && again=1
+[ -e "$STATE/the-script-remove-lxqt" ] && ! pgrep -x lxqt-session >/dev/null && again=1
+[ -e "$STATE/the-script-remove-librewolf" ] && ! pgrep -x librewolf >/dev/null && again=1
+if [ $again = 1 ]; then
+	rm -f "$STATE/the-script-installed"
+	systemctl --user start --no-block the-script-update.service
+fi
+
+# The login screen gets the desktop's monitor, mouse and color settings (only what changed).
+[ -x /usr/local/libexec/login-screen-sync ] && sudo -n /usr/local/libexec/login-screen-sync "$HOME"
+
+# ---------------------------------------------------------------- wallpaper and taskbar
+todo wallpaper || todo panel || exit 0
+# The shell makes its default panel on the first start; wait for that (and its tray).
+for _ in $(seq 60); do
+	tray=$(js 'var p = panels()[0]; var t = p ? p.widgets("org.kde.plasma.systemtray")[0] : null; print(t ? t.id : "");' 2>/dev/null)
+	[ -n "$tray" ] && break
+	sleep 1
+done
+[ -n "$tray" ] || { echo "the-script-plasma: no panel with a system tray" >&2; exit 1; }
+
+if todo wallpaper && [ -s "$WALLPAPER" ] && plasma-apply-wallpaperimage "$WALLPAPER" >/dev/null; then
+	for key in Image PreviewImage; do
+		kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General \
+			--key "$key" "file://$WALLPAPER"
+	done
+	finished wallpaper
+fi
+todo panel || exit 0
+
+# The clock turns its point size into pixels by the screen's physical DPI, not by Plasma's scale: this is
+# the size that comes out at about 15 px on the main screen (12 if its size is unknown).
+clock_points() {
+	kscreen-doctor -j 2>/dev/null | python3 -c 'import json, sys
+outs = [o for o in json.load(sys.stdin)["outputs"] if o.get("enabled")]
+outs.sort(key=lambda o: o.get("priority") or 99)
+pt = 12
+if outs and outs[0].get("sizeMM", {}).get("width"):
+    o = outs[0]
+    mode = next(m for m in o["modes"] if m["id"] == o["currentModeId"])
+    dpi = mode["size"]["width"] / o.get("scale", 1) / (o["sizeMM"]["width"] / 25.4)
+    pt = max(6, round(15 * 72 / dpi))
+print(pt)' 2>/dev/null || echo 12
+}
+read -r panel tray clock kickoff tasks < <(js 'var old = panels()[0];
+	if (old) old.remove();
+	var p = new Panel;
+	p.location = "bottom";
+	p.height = 44;
+	p.floating = true;
+	p.opacity = "adaptive";
+	var k = p.addWidget("org.kde.plasma.kickoff");
+	var i = p.addWidget("org.kde.plasma.icontasks");
+	p.addWidget("org.kde.plasma.panelspacer");
+	var t = p.addWidget("org.kde.plasma.systemtray");
+	var c = p.addWidget("org.kde.plasma.digitalclock");
+	print([p.id, t.id, c.id, k.id, i.id].join(" "));')
+[ -n "${tasks:-}" ] || { echo "the-script-plasma: could not build the taskbar" >&2; exit 1; }
+size=$(clock_points)
+sleep 2   # let the shell save what it was just told
+# Widgets read their settings only at start, so they are written with the shell stopped.
+systemctl --user stop plasma-plasmashell
+w() { # widget group key value
+	kwriteconfig6 --file "$APPLETSRC" --group Containments --group "$panel" --group Applets --group "$1" \
+		--group Configuration --group "$2" --key "$3" "$4"
+}
+w "$kickoff" General icon /usr/share/pixmaps/archlinux-logo.svg
+w "$kickoff" General switchCategoryOnHover true
+w "$kickoff" General highlightNewlyInstalledApps false
+w "$kickoff" General showActionButtonCaptions false
+w "$kickoff" General systemFavorites lock-screen,suspend,reboot,shutdown
+w "$tasks" General launchers "$PINNED"
+w "$clock" Appearance use24hFormat 0
+w "$clock" Appearance autoFontAndSize false
+w "$clock" Appearance fontSize "$size"
+w "$clock" Appearance fontWeight 400
+# The tray shows the volume, network, notifications, battery and running apps; the rest is behind its arrow.
+kwriteconfig6 --file "$APPLETSRC" --group Containments --group "$panel" --group Applets \
+	--group "$tray" --group General --key hiddenItems \
+	plasmashell_microphone,org.kde.plasma.clipboard,org.kde.plasma.bluetooth,org.kde.kscreen,org.kde.plasma.brightness,org.kde.plasma.keyboardlayout,org.kde.plasma.manage-inputmethod,org.kde.plasma.mediacontroller,org.kde.plasma.dwellclicker
+systemctl --user start plasma-plasmashell
+finished panel

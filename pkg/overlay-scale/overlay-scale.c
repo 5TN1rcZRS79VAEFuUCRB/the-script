@@ -6,7 +6,7 @@
 // starting value to the display scale. Steam's overlay process means to send the scale itself, but
 // the message is lost. Does nothing in processes without the overlay library.
 //
-// Scale: $OVERLAY_SCALE if set, else the largest scale: in ~/.config/mango/monitors.conf.
+// Scale: $OVERLAY_SCALE if set, else the largest "scale" in ~/.config/kwinoutputconfig.json.
 #define _GNU_SOURCE
 #include <link.h>
 #include <stdint.h>
@@ -22,14 +22,13 @@ static float display_scale(void) {
 	const char *home = getenv("HOME");
 	char path[4096], line[1024];
 	if (!home) return 1;
-	snprintf(path, sizeof path, "%s/.config/mango/monitors.conf", home);
+	snprintf(path, sizeof path, "%s/.config/kwinoutputconfig.json", home);
 	FILE *f = fopen(path, "r");
 	if (!f) return 1;
 	float best = 1;
 	while (fgets(line, sizeof line, f)) {
-		if (strncmp(line, "monitor_rule=", 13)) continue;
-		char *s = strstr(line, "scale:");
-		if (s) { float v = strtof(s + 6, NULL); if (v > best) best = v; }
+		char *s = strstr(line, "\"scale\":");
+		if (s) { float v = strtof(s + 8, NULL); if (v > best) best = v; }
 	}
 	fclose(f);
 	return best;

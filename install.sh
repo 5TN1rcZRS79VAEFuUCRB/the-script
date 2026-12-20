@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# the-script: recreates this desktop (MangoWC with the Noctalia shell, set up for games) on an Arch
-# Linux machine. Run as your normal user (it calls sudo where it needs root):  ./install.sh
+# the-script: recreates this desktop (KDE Plasma, set up for games) on an Arch Linux machine.
+# Run as your normal user (it calls sudo where it needs root):  ./install.sh
 # Safe to re-run; anything it would overwrite is backed up first.
 
 set -euo pipefail
@@ -183,8 +183,8 @@ if [ ${#NIRI_HAVE[@]} -gt 0 ] && ! pgrep -x niri >/dev/null; then
 fi
 
 # ---------------------------------------------------------------- leftovers from AeroThemePlasma
-# the-script was a Windows 7-style KDE Plasma desktop (AeroThemePlasma) before GNOME and plain Plasma.
-# A machine that never left the Windows 7 desktop loses its add-ons here; Plasma goes below.
+# the-script was a Windows 7-style KDE Plasma desktop (AeroThemePlasma) once. A machine that never left
+# the Windows 7 desktop loses its add-ons here.
 # aeroshell-libplasma-git stands in for libplasma, so libplasma replaces it (--ask=4: yes to the conflict).
 AERO_PKGS=(aeroshell-libplasma-git aeroshell-workspace-git aeroshell-kwin-components-git aeroshell-smod-git
 	aerothemeplasma-desktop-git aerothemeplasma-sounds-git aerothemeplasma-icons-git uac-polkit-agent-git
@@ -233,75 +233,25 @@ sudo rm -f /etc/udev/rules.d/70-dwm-mouse-dpi.rules
 systemctl --user disable --now display-wake.service >/dev/null 2>&1 || true
 retire "$HOME/.local/bin/display-wake" "$HOME/.config/systemd/user/display-wake.service"
 
-# ---------------------------------------------------------------- leftovers from KDE Plasma
-# the-script was KDE Plasma before LXQt. Its login script, taskbar widget and settings files go now (a
-# running Plasma keeps what it loaded until you log out). Plasma's own packages, SDDM and other desktops'
-# leftovers (openbox, the X server from the dwm days) are removed by a run with no Plasma running:
-# the-script-mango starts one at the first Mango login. SDDM goes once it isn't the login screen in use
-# (after a restart into GDM). Settings of the removed apps in ~/.config stay, unused.
-retire "$HOME/.local/bin/the-script-plasma" "$HOME/.config/autostart/the-script-plasma.desktop" \
-	"$HOME/.local/share/plasma/plasmoids/local.todo" "$HOME/.local/share/plasma/plasmoids/local.niritodo" \
-	"$HOME"/.local/share/applications/{kdesystemsettings,org.kde.kwrite}.desktop \
-	"$HOME/.config/autostart/todo-lxqt.desktop" "$HOME/.icons/Adwaita-cursors"
-rm -f "$HOME"/.local/state/the-script-plasma-*
-# Plasma's GTK colors (gtk.css importing colors.css) would keep GTK apps in Breeze's.
-for f in "$HOME"/.config/gtk-{3,4}.0/gtk.css; do
-	grep -q 'colors.css' "$f" 2>/dev/null && retire "$f" "${f%/*}/colors.css"
-done
-
-KDE_PENDING="$HOME/.local/state/the-script-remove-kde"
-mapfile -t KDE_PKGS < <({ pacman -Qgq plasma kde-applications 2>/dev/null
-	printf '%s\n' plasma-desktop plasma-workspace kwin systemsettings plasma-nm plasma-pa plasma5support powerdevil \
-		bluedevil kscreen breeze breeze-gtk breeze-cursors kde-gtk-config sddm-kcm \
-		xdg-desktop-portal-kde dolphin konsole kate gwenview spectacle kdialog openbox obconf-qt \
-		xorg-server xorg-xinit xf86-video-amdgpu xf86-video-ati xf86-video-intel xf86-video-nouveau \
-		xf86-video-vesa xf86-video-fbdev xf86-input-libinput xf86-input-evdev
-	systemctl is-active -q sddm 2>/dev/null || echo sddm; } | sort -u | xargs -r pacman -Qq 2>/dev/null || true)
-mapfile -t KDE_PKGS < <(not_listed "${KDE_PKGS[@]}")
-if [ ${#KDE_PKGS[@]} -gt 0 ] && pgrep -x plasmashell >/dev/null; then
-	say "Plasma is running: it is removed after you log into Mango"
-	mkdir -p "${KDE_PENDING%/*}" && touch "$KDE_PENDING"
-elif [ ${#KDE_PKGS[@]} -gt 0 ]; then
-	say "Removing Plasma, SDDM and other desktops' leftovers"
-	# What packages.txt lists stays even where Plasma pulled it in first.
-	mapfile -t keep < <(pacman -Qq $(listed packages.txt) 2>/dev/null || true)
-	[ ${#keep[@]} -eq 0 ] || sudo pacman -D -q --asexplicit "${keep[@]}" >/dev/null
-	# Only what nothing else installed still needs.
-	mapfile -t KDE_PKGS < <(unneeded "${KDE_PKGS[@]}")
-	if [ ${#KDE_PKGS[@]} -gt 0 ]; then
-		if ! sudo pacman -Rs --noconfirm "${KDE_PKGS[@]}"; then
-			warn "could not remove Plasma; run: sudo pacman -Rs ${KDE_PKGS[*]}"
-			notify-send -u critical "the-script: Plasma was not removed" "Run: sudo pacman -Rs ${KDE_PKGS[*]}" 2>/dev/null || true
-		fi
+# ---------------------------------------------------------------- leftovers from the first Plasma
+# the-script was Plasma before, with a to-do list on the taskbar and SDDM as the login screen. The to-do
+# list goes; SDDM goes once it isn't the login screen in use (after a restart).
+retire "$HOME/.local/share/plasma/plasmoids/local.todo" "$HOME/.local/share/plasma/plasmoids/local.niritodo" \
+	"$HOME/.config/autostart/todo-lxqt.desktop"
+rm -f "$HOME/.local/state/the-script-remove-kde"
+if pacman -Qq sddm >/dev/null 2>&1 && ! systemctl is-active -q sddm; then
+	mapfile -t SDDM_PKGS < <(unneeded $(pacman -Qq sddm sddm-kcm 2>/dev/null || true))
+	if [ ${#SDDM_PKGS[@]} -gt 0 ] && ! sudo pacman -Rs --noconfirm "${SDDM_PKGS[@]}"; then
+		warn "could not remove SDDM; run: sudo pacman -Rs ${SDDM_PKGS[*]}"
 	fi
-	if ! pacman -Qq sddm >/dev/null 2>&1; then   # SDDM's files from the-script
-		sudo rm -f /etc/sddm.conf.d/{10-the-script,20-the-script-scale}.conf /usr/local/share/the-script/sddm-background.jpg \
-			/usr/share/sddm/themes/breeze/theme.conf.user
-		sudo rmdir -p --ignore-fail-on-non-empty /etc/sddm.conf.d /usr/share/sddm/themes/breeze 2>/dev/null || true
-	fi
-	# Done once SDDM (and the X server only it needed) is gone too; until then each login tries again.
-	if pacman -Qq sddm >/dev/null 2>&1; then touch "$KDE_PENDING"; else rm -f "$KDE_PENDING"; fi
-fi
-
-# With Plasma gone, its apps' settings and caches (and niri's, foot's and Kvantum's) move to the backup
-# folder.
-if ! pacman -Qq plasma-workspace >/dev/null 2>&1; then
-	retire "$HOME"/.config/{baloofilerc,dolphinrc,kaccessrc,kactivitymanagerdrc,kactivitymanagerd-statsrc,kate,kate-externaltoolspluginrc} \
-		"$HOME"/.config/{katerc,katevirc,kcminputrc,kconf_updaterc,KDE,kded5rc,kded6rc,kdedefaults,kdeglobals,kde-mimeapps.list} \
-		"$HOME"/.config/{kglobalshortcutsrc,konsolerc,konsolesshconfig,krunnerrc,kscreenlockerrc,ksmserverrc,ktimezonedrc} \
-		"$HOME"/.config/{kuriikwsfilterrc,kwalletrc,kwinrc,kwinrulesrc,plasma-localerc,plasmanotifyrc,plasmaparc,plasmashellrc} \
-		"$HOME"/.config/{powerdevilrc,spectaclerc,xsettingsd,session,Kvantum,niri,kxkbrc,ksplashrc,gtkrc,gtkrc-2.0} \
-		"$HOME"/.config/plasma-*-appletsrc "$HOME/.gtkrc-2.0" \
-		"$HOME"/.local/share/{baloo,color-schemes,dolphin,kactivitymanagerd,kate,klipper,konsole,krunnerstaterc,kwalletd} \
-		"$HOME"/.local/share/{plasma,sddm,kxmlgui5,knewstuff3,niri}
-	rm -rf "$HOME"/.cache/{plasma*,kwin,krunner*,ksycoca6*,ksvg-elements*,dolphin,konsole,kate,org.kde.*,kioexec,icon-cache.kcache}
+	sudo rm -f /etc/sddm.conf.d/{10-the-script,20-the-script-scale}.conf /usr/local/share/the-script/sddm-background.jpg
 fi
 
 # ---------------------------------------------------------------- leftovers from LXQt
 # the-script was LXQt on labwc (the ClassicDark look) before Hyprland. Its scripts, themes and autostart
 # entries go now (a running LXQt keeps what it loaded until you log out). LXQt's packages, labwc (with
 # the-script's patched builds of them) and their apps are removed by a run with no LXQt running:
-# the-script-mango starts one at the first Mango login. Their settings move to the backup folder then.
+# the-script-plasma starts one at the first Plasma login. Their settings move to the backup folder then.
 retire "$HOME"/.local/bin/{the-script-lxqt,start-menu-prime,audio-menu,audio-status,battery-text,todo-count,todo-menu} \
 	"$HOME"/.config/autostart/{the-script-lxqt,steam-overlay-scale}.desktop \
 	"$HOME/.local/share/themes/ClassicDark" "$HOME/.local/share/lxqt/themes/ClassicDark"
@@ -310,12 +260,12 @@ LXQT_PENDING="$HOME/.local/state/the-script-remove-lxqt"
 mapfile -t LXQT_PKGS < <({ pacman -Qgq lxqt 2>/dev/null
 	printf '%s\n' lxqt-session lxqt-wayland-session labwc lxqt-panel lxqt-config lxqt-qtplugin lxqt-themes \
 		lxqt-globalkeys lxqt-notificationd lxqt-policykit lxqt-powermanagement lxqt-runner \
-		xdg-desktop-portal-lxqt xdg-desktop-portal-wlr pcmanfm-qt qterminal featherpad lximage-qt pavucontrol-qt \
+		xdg-desktop-portal-lxqt pcmanfm-qt qterminal featherpad lximage-qt pavucontrol-qt \
 		mate-icon-theme swaybg swaylock wtype wlrctl
 	} | sort -u | xargs -r pacman -Qq 2>/dev/null || true)
 mapfile -t LXQT_PKGS < <(not_listed "${LXQT_PKGS[@]}")
 if [ ${#LXQT_PKGS[@]} -gt 0 ] && pgrep -x lxqt-session >/dev/null; then
-	say "LXQt is running: it is removed after you log into Mango"
+	say "LXQt is running: it is removed after you log into Plasma"
 	mkdir -p "${LXQT_PENDING%/*}" && touch "$LXQT_PENDING"
 elif [ ${#LXQT_PKGS[@]} -gt 0 ]; then
 	say "Removing LXQt and labwc"
@@ -335,7 +285,7 @@ sudo rm -f /etc/greetd/lxqt-session
 
 # ---------------------------------------------------------------- leftovers from Hyprland
 # the-script was Hyprland with Noctalia and its own Super overview (Quickshell) before GNOME. Its
-# settings and scripts go (Noctalia, greetd and foot are part of the Mango desktop again, so they stay).
+# settings and scripts go.
 retire "$HOME"/.config/{hypr,quickshell,mako} "$HOME/.local/share/the-script-plugins" \
 	"$HOME"/.local/bin/{the-script-session,the-script-displays,the-script-login,todo-pick} \
 	"$HOME/.config/systemd/user/the-script-session.target" "$HOME/.cache/the-script/noctalia-colors.json"
@@ -366,15 +316,15 @@ retire "$HOME"/.local/bin/{the-script-gnome,todo,todo-bar,display-wake} \
 	"$HOME/.local/share/dbus-1/services/org.gnome.Settings.service"
 rm -f "$HOME"/.local/state/the-script-gnome-* "${XDG_RUNTIME_DIR:-/nonexistent}"/todo-*
 sudo rm -f /usr/local/libexec/settings-pointer-speed
-# GNOME itself, GDM and the patched mutter. Not while GNOME is running: then after the first Mango login
-# (the-script-mango runs this installer again).
+# GNOME itself, GDM and the patched mutter. Not while GNOME is running: then after the first Plasma login
+# (the-script-plasma runs this installer again).
 GNOME_PENDING="$HOME/.local/state/the-script-remove-gnome"
 mapfile -t GNOME_PKGS < <(pacman -Qq gnome-shell gdm mutter mutter-debug mutter-devkit mutter-docs gnome-session \
 	gnome-control-center gnome-settings-daemon xdg-desktop-portal-gnome gnome-shell-extension-appindicator \
 	gnome-console gnome-shell-extensions 2>/dev/null || true)
 mapfile -t GNOME_PKGS < <(not_listed "${GNOME_PKGS[@]}")
 if [ ${#GNOME_PKGS[@]} -gt 0 ] && pgrep -x gnome-shell >/dev/null; then
-	say "GNOME is running: it is removed after you log into Mango"
+	say "GNOME is running: it is removed after you log into Plasma"
 	mkdir -p "${GNOME_PENDING%/*}" && touch "$GNOME_PENDING"
 elif [ ${#GNOME_PKGS[@]} -gt 0 ]; then
 	say "Removing GNOME and GDM"
@@ -390,61 +340,74 @@ elif [ ${#GNOME_PKGS[@]} -gt 0 ]; then
 	retire "$HOME/.local/share/gnome-shell" "$HOME/.config/monitors.xml"
 fi
 
+# ---------------------------------------------------------------- leftovers from Mango and Noctalia
+# the-script was the Mango compositor with the Noctalia shell before this. While that session runs
+# nothing of it is touched (Mango reloads its settings as they change, and its login screen started it):
+# the-script-plasma runs this installer again at the first Plasma login, and then it all goes.
+MANGO_PENDING="$HOME/.local/state/the-script-remove-mango"
+MANGO_PKGS=(mangowm mangowm-debug noctalia noctalia-greeter greetd foot foot-terminfo xdg-desktop-portal-wlr wlr-randr
+	grim slurp nautilus gnome-text-editor loupe adw-gtk-theme qt5ct qt6ct)
+mapfile -t MANGO_PKGS < <(not_listed $(pacman -Qq "${MANGO_PKGS[@]}" 2>/dev/null || true))
+# This one now: the user manager would hand it to Plasma, whose apps would then look for qt6ct.
+retire "$HOME/.config/environment.d/50-the-script.conf"
+systemctl --user unset-environment QT_QPA_PLATFORMTHEME 2>/dev/null || true
+if pgrep -x mango >/dev/null || systemctl is-active -q greetd; then
+	say "Mango or its login screen is running: they are removed after you restart into Plasma"
+	mkdir -p "${MANGO_PENDING%/*}" && touch "$MANGO_PENDING"
+else
+	systemctl --user disable noctalia.service >/dev/null 2>&1 || true
+	retire "$HOME"/.config/{mango,noctalia,foot,qt5ct,qt6ct} "$HOME/.config/systemd/user/noctalia.service" \
+		"$HOME/.local/bin/the-script-mango" "$HOME"/.local/share/applications/{qt5ct,qt6ct}.desktop \
+		"$HOME"/.config/gtk-{3,4}.0/{noctalia,noctalia-extensions}.css
+	for f in "$HOME"/.config/gtk-{3,4}.0/gtk.css; do
+		[ -e "$f" ] && sed -i '/noctalia\.css/d' "$f"
+	done
+	rm -f "$HOME"/.local/state/the-script-{mango-*,qt5ct,qt6ct,patched}
+	if [ ${#MANGO_PKGS[@]} -gt 0 ]; then
+		say "Removing Mango and Noctalia"
+		mapfile -t keep < <(pacman -Qq $(listed packages.txt) 2>/dev/null || true)
+		[ ${#keep[@]} -eq 0 ] || sudo pacman -D -q --asexplicit "${keep[@]}" >/dev/null
+		mapfile -t MANGO_PKGS < <(unneeded "${MANGO_PKGS[@]}")
+		if [ ${#MANGO_PKGS[@]} -gt 0 ] && ! sudo pacman -Rs --noconfirm "${MANGO_PKGS[@]}"; then
+			warn "could not remove Mango; run: sudo pacman -Rs ${MANGO_PKGS[*]}"
+			notify-send -u critical "the-script: Mango was not removed" "Run: sudo pacman -Rs ${MANGO_PKGS[*]}" 2>/dev/null || true
+		fi
+	fi
+	rm -f "$MANGO_PENDING"
+fi
+
 # ---------------------------------------------------------------- dotfiles + scripts
 say "Installing config files and scripts into $HOME"
-# Noctalia is restarted below only when its service file changes: a restart hides the bar for a moment,
-# and every window on screen resizes into the space and back.
-NOCTALIA_CHANGED=0
-cmp -s home/.config/systemd/user/noctalia.service "$HOME/.config/systemd/user/noctalia.service" || NOCTALIA_CHANGED=1
-# Color files Noctalia writes from the wallpaper: mango's and foot's configs include them, so they exist
-# (empty until Noctalia fills them) before those configs are placed.
-for f in .config/mango/noctalia.conf .config/foot/themes/noctalia; do
-	[ -e "$HOME/$f" ] || install -Dm644 /dev/null "$HOME/$f"
-done
-# qt5ct and qt6ct use Noctalia's colors. Written once per machine (an older desktop's settings go to the
-# backup folder); after that their own settings windows are yours.
-for v in qt5ct qt6ct; do
-	conf="$HOME/.config/$v/$v.conf"
-	[ -e "$HOME/.local/state/the-script-$v" ] && continue
-	mkdir -p "$HOME/.local/state" && touch "$HOME/.local/state/the-script-$v"
-	[ -e "$conf" ] && { mkdir -p "$BACKUP/.config/$v" && cp -a "$conf" "$BACKUP/.config/$v/"; }
-	mkdir -p "${conf%/*}"
-	printf '[Appearance]\ncolor_scheme_path=%s/.config/%s/colors/noctalia.conf\ncustom_palette=true\nicon_theme=Adwaita\nstyle=Fusion\n' \
-		"$HOME" "$v" > "$conf"
-done
 while IFS= read -r -d '' f; do
 	place "$f" "$HOME/${f#home/}"
 done < <(find home -type f -print0)
 systemctl --user daemon-reload 2>/dev/null || true
+# The black Adwaita cursor under a name Plasma lists (its own index.theme is hidden).
+ln -sfn /usr/share/icons/Adwaita/cursors "$HOME/.icons/Adwaita-cursors/cursors"
 
-# The greeter starts Mango without a login shell, so ~/.bash_profile never runs for the desktop and
-# terminals miss ~/.local/bin (claude, ccb, the-script's tools). Put it on PATH in ~/.bashrc too.
+# The desktop may start without a login shell, so ~/.bash_profile never runs for it and terminals miss ~/.local/bin (claude, ccb, the-script's tools). Put it on PATH in ~/.bashrc too.
 grep -qs 'the-script: ~/.local/bin on PATH' "$HOME/.bashrc" ||
 	printf '\n# the-script: ~/.local/bin on PATH (claude, ccb, the-script tools)\ncase ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac\n' >> "$HOME/.bashrc"
 
 # Black hole wallpapers the-script set for a few minutes.
 rm -f "$HOME"/.local/share/wallpapers/{black-hole,nasa-black-hole}.png
 
-# Plasma's GTK settings (Breeze title-bar buttons, a Breeze settings.ini) override the dark Adwaita look.
-retire "$HOME"/.config/gtk-{3,4}.0/{window_decorations.css,assets,settings.ini}
-
-# ---------------------------------------------------------------- Mango + Noctalia
-# Mango's settings are ~/.config/mango/config.conf (keys at the top); the-script-mango runs at every login
-# (monitors on the first one, dark style, wallpaper). Noctalia is a user service that mango-session.target
-# (which mango starts itself) pulls in.
-say "Mango and Noctalia"
-systemctl --user enable noctalia.service >/dev/null 2>&1 || warn "could not enable noctalia.service"
-# Mango with the-script's patch (pkg/mangowm): drag a window to a screen edge to split the screen with
-# the one used before it. the-script-update rebuilds it after an Arch update replaces it with the stock
-# one. A running session keeps the Mango it started with until you log out.
-if [ "$DO_PACKAGES" -eq 1 ]; then
-	./pkg/build-patched.sh || warn "could not build the patched Mango; run: $PWD/pkg/build-patched.sh"
-fi
-if [ -n "${MANGO_INSTANCE_SIGNATURE:-}" ]; then
-	"$HOME/.local/bin/the-script-mango" || warn "could not apply the desktop settings; they apply at the next login"
-	if [ "$NOCTALIA_CHANGED" -eq 1 ]; then
-		systemctl --user restart noctalia.service || warn "could not restart Noctalia"
+# ---------------------------------------------------------------- Plasma
+# Its settings are made by the-script-plasma at login, each one once. These two are read before that.
+say "Plasma"
+if [ ! -e "$HOME/.local/state/the-script-plasma-preset" ]; then
+	# The login keyring (GNOME's, unlocked by the login password) keeps the secrets, as before.
+	kwriteconfig6 --file kwalletrc --group Wallet --key Enabled false
+	if ! compgen -G '/sys/class/power_supply/BAT*' >/dev/null; then
+		# A desktop computer locks when you lock it (Super+L), and doesn't suspend by itself.
+		kwriteconfig6 --file kscreenlockerrc --group Daemon --key Autolock false
+		kwriteconfig6 --file kscreenlockerrc --group Daemon --key Timeout 0
+		kwriteconfig6 --file powerdevilrc --group AC --group SuspendAndShutdown --key AutoSuspendAction 0
 	fi
+	mkdir -p "$HOME/.local/state" && touch "$HOME/.local/state/the-script-plasma-preset"
+fi
+if pgrep -x -u "$(id -u)" plasmashell >/dev/null; then
+	"$HOME/.local/bin/the-script-plasma" || warn "could not apply the desktop settings; they apply at the next login"
 fi
 
 # mouse-dpi reads the DPI from a Razer or Endgame Gear mouse through this udev rule.
@@ -452,71 +415,56 @@ sudo_place etc/udev/rules.d/70-mouse-dpi.rules /etc/udev/rules.d/70-mouse-dpi.ru
 sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=hidraw \
 	|| warn "could not reload udev rules; mouse-dpi reads the DPI after a reboot"
 
-# The login screen: greetd with Noctalia's greeter. It takes over at the next boot; a running session is
-# left alone. --force replaces the display-manager link GDM (or SDDM) holds.
-say "Login screen: greetd with the Noctalia greeter"
-if command -v noctalia-greeter-session >/dev/null; then
+# The login screen: Plasma's own. It takes over at the next boot; a running session is left alone.
+# --force replaces the display-manager link greetd (or GDM, SDDM) holds.
+say "Login screen: Plasma Login Manager"
+if [ -x /usr/bin/plasmalogin ]; then
+	sudo_place home/.local/share/wallpapers/the-script.jpg /usr/local/share/the-script/login.jpg
 	tmp=$(mktemp)
 	cat > "$tmp" <<'EOF'
-# From the-script: the Noctalia greeter, which starts the desktop you pick (Mango).
-[terminal]
-vt = 1
+# From the-script. What System Settings > Login Screen saves (/etc/plasmalogin.conf) wins over this.
+[Greeter]
+PreselectedSession=/usr/share/wayland-sessions/plasma.desktop
+WallpaperPluginId=org.kde.image
 
-[default_session]
-command = "/usr/bin/noctalia-greeter-session"
-user = "greeter"
+[Greeter][Wallpaper][org.kde.image][General]
+Image=file:///usr/local/share/the-script/login.jpg
 EOF
-	sudo_place "$tmp" /etc/greetd/config.toml
+	sudo_place "$tmp" /etc/plasmalogin.conf.d/10-the-script.conf
 	rm -f "$tmp"
-	# The greeter's own setup, once: a pam_systemd line for greetd and its settings in /var/lib/noctalia-greeter.
-	if ! sudo test -e /var/lib/noctalia-greeter/greeter.toml; then
-		sudo /usr/share/noctalia-greeter/setup_greeter_system.sh >/dev/null || warn "could not set up the Noctalia greeter"
-	fi
-	# The password typed at the login screen also unlocks the login keyring, so Noctalia, Brave, Element
-	# and the rest stop asking for it after every login (GDM did this; greetd needs the lines added). It
-	# works while the keyring's password is the login password; the passwd line keeps them the same.
+	# The password typed at the login screen also unlocks the login keyring (its own PAM file does that),
+	# so Brave, Element and the rest don't ask for it. This line keeps the keyring's password the same as
+	# the login password when that changes.
 	if [ -e /usr/lib/security/pam_gnome_keyring.so ]; then
-		add_pam_line /etc/pam.d/greetd auth 'auth       optional     pam_gnome_keyring.so'
-		add_pam_line /etc/pam.d/greetd session 'session    optional     pam_gnome_keyring.so auto_start'
 		add_pam_line /etc/pam.d/passwd password 'password   optional     pam_gnome_keyring.so'
 	fi
-	# Noctalia may copy the wallpaper and colors to the login screen without asking for the password
-	# each time (a polkit rule for exactly that).
-	if sudo noctalia-greeter passwordless-sync status "$(id -un)" 2>/dev/null | grep -q ': not enabled'; then
-		sudo noctalia-greeter passwordless-sync enable "$(id -un)" >/dev/null \
-			|| warn "the login screen's colors will ask for your password to update"
-	fi
-	if ! systemctl is-enabled -q greetd 2>/dev/null; then
-		sudo systemctl enable --force greetd || warn "could not enable greetd; run: sudo systemctl enable --force greetd"
+	# Same monitor mode and scale, mouse speed and dark colors as the desktop (the-script-plasma copies
+	# them again when they change).
+	sudo_place usr/local/libexec/login-screen-sync /usr/local/libexec/login-screen-sync
+	sudo /usr/local/libexec/login-screen-sync "$HOME" || warn "could not copy the monitor settings to the login screen"
+	if ! systemctl is-enabled -q plasmalogin 2>/dev/null; then
+		sudo systemctl enable --force plasmalogin || warn "could not enable plasmalogin; run: sudo systemctl enable --force plasmalogin"
 	fi
 else
-	warn "noctalia-greeter is not installed; the login screen is unchanged"
+	warn "plasma-login-manager is not installed; the login screen is unchanged"
 fi
 
 # arch-server is a server: it never suspends. Masking the sleep targets stops every suspend and
-# hibernate, whoever asks (Noctalia's idle settings included). Undo: sudo systemctl unmask sleep.target ...
+# hibernate, whoever asks. Undo: sudo systemctl unmask sleep.target ...
 if [ "$(cat /etc/hostname)" = arch-server ]; then
 	say "arch-server: never suspend"
 	sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target \
 		suspend-then-hibernate.target >/dev/null 2>&1 || warn "could not turn off suspend"
 fi
 
-# arch-server: the monitor turns off 1 minute after the lock screen goes idle (never while unlocked).
-# Noctalia merges every .toml in ~/.config/noctalia; a key press or mouse move turns it back on.
-NOCTALIA_HOST_TOML="$HOME/.config/noctalia/arch-server.toml"
+# arch-server: the monitor turns off 1 minute after the screen is locked (never while unlocked).
 if [ "$(cat /etc/hostname)" = arch-server ]; then
 	say "arch-server: monitor off on the lock screen"
-	cat >"$NOCTALIA_HOST_TOML" <<'EOF'
-# Written by the-script's install.sh on arch-server only; changes here are overwritten.
-# Monitor off 60 s after the lock screen goes idle; timeout = 0 means never while unlocked.
-[idle.behavior.screen-off]
-action = "screen_off"
-enabled = true
-timeout = 0
-locked_timeout = 60
-EOF
-else
-	rm -f "$NOCTALIA_HOST_TOML"
+	k() { kwriteconfig6 --file powerdevilrc --group AC --group Display --key "$@"; }
+	k TurnOffDisplayWhenIdle true
+	k TurnOffDisplayIdleTimeoutSec -- -1
+	k TurnOffDisplayIdleTimeoutWhenLockedSec 60
+	k DimDisplayWhenIdle false
 fi
 
 # ---------------------------------------------------------------- Brave
@@ -556,7 +504,7 @@ sudo rm -f /etc/pacman.d/hooks/librewolf-policies.hook /usr/local/libexec/librew
 retire "$HOME/.local/bin/librewolf-import-firefox"
 if pacman -Qq librewolf >/dev/null 2>&1 && command -v brave >/dev/null; then
 	if pgrep -x librewolf >/dev/null; then
-		# Not while it is open; the-script-mango has the updater run this again once it is closed.
+		# Not while it is open; the-script-plasma has the updater run this again once it is closed.
 		touch "$HOME/.local/state/the-script-remove-librewolf"
 		echo "LibreWolf is open; it is removed after it closes (or at the next login)"
 	elif sudo pacman -Rs --noconfirm librewolf >/dev/null; then
@@ -749,7 +697,7 @@ fi
 
 # ---------------------------------------------------------------- Steam overlay scale
 # Steam's in-game overlay ignores the display scale (tiny at 4K). overlay-scale.so (pkg/overlay-scale)
-# is preloaded into Steam and its games by the Steam launcher entry the-script-mango writes, and fixes
+# is preloaded into Steam and its games by the Steam launcher entry the-script-plasma writes, and fixes
 # the scale in memory. It replaces steam-overlay-scale, which patched Steam's overlay library on disk:
 # Steam refuses to start games when that library's signature doesn't match ("Corrupt file signature").
 say "Steam overlay: follow the display scale"
@@ -828,19 +776,19 @@ if [ "$(basename "$PWD")" = niri-script ] && [ ! -e "$(dirname "$PWD")/the-scrip
 		&& echo "Moved this clone to $(dirname "$PWD")/the-script"
 fi
 # Installed by the-script-update from another desktop: say that a restart switches over.
-if { [ "$MIGRATED" -eq 1 ] || [ "$AERO" -eq 1 ] || [ -e "$GNOME_PENDING" ] || [ -e "$KDE_PENDING" ] || [ -e "$LXQT_PENDING" ]; } \
-	&& [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -z "${MANGO_INSTANCE_SIGNATURE:-}" ]; then
-	notify-send -u critical "the-script is installed" "Restart to switch to Mango (pick Mango on the login screen)." 2>/dev/null || true
+if { [ "$MIGRATED" -eq 1 ] || [ "$AERO" -eq 1 ] || [ -e "$GNOME_PENDING" ] || [ -e "$MANGO_PENDING" ] || [ -e "$LXQT_PENDING" ]; } \
+	&& [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && ! pgrep -x -u "$(id -u)" plasmashell >/dev/null; then
+	notify-send -u critical "the-script is installed" "Restart to switch to KDE Plasma." 2>/dev/null || true
 fi
 cat <<EOF
 
 Next steps:
-  1. Restart. The Noctalia login screen comes up; pick Mango and log in. Coming from GNOME (or an older
-     desktop), the first Mango login removes it in the background (a notification says if that fails).
+  1. Restart, and log in. Coming from an older desktop of this repo, the first Plasma login removes it
+     in the background (a notification says if that fails).
   2. Tap Super to search for apps, Alt+Tab to switch windows, Super+Enter a terminal, Super+B the
-     browser. Every key is listed at the top of ~/.config/mango/config.conf.
+     browser. The README lists the keys; change them in System Settings > Shortcuts.
   3. Monitors: the first login picks each one's best mode and a scale (125% laptop/1440p, 150% 4K);
-     change them in ~/.config/mango/monitors.conf. Games see the screen's real pixels at any scale.
+     change them in System Settings > Display.
   4. NVIDIA card? Install the driver yourself first (e.g. 'sudo pacman -S nvidia-open'),
      since the right package depends on your GPU and kernel. It is not part of this repo.
 EOF

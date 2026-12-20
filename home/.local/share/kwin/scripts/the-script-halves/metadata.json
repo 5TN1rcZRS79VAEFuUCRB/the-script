@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Id": "the-script-halves",
+        "Name": "the-script: side by side",
+        "Description": "A window put on one half of the screen takes the window used before it along to the other half; dragged off, both fill the screen again",
+        "License": "MIT"
+    },
+    "KPackageStructure": "KWin/Script",
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

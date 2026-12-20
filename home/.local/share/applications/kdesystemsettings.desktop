@@ -3,6 +3,6 @@
 # system one; Hidden=true kept it out of the menu but not out of Plasma's search.
 [Desktop Entry]
 Type=Application
-Name=Qt5 Settings
+Name=KDE System Settings
 Exec=true
 NoDisplay=true

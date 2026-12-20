@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+#
+# login-screen-sync HOME: give the login screen (Plasma Login Manager, user plasmalogin) the monitor
+# settings, mouse speed, keyboard and colors of the desktop of the user whose home folder is HOME. Run as
+# root by install.sh, and by the-script-plasma at login.
+
+set -euo pipefail
+src="$1/.config"
+dest=/var/lib/plasmalogin/.config
+id plasmalogin >/dev/null
+# As that user on the writing side, so nothing in its folder can point root's writes elsewhere.
+sudo -u plasmalogin mkdir -p "$dest"
+for f in kwinoutputconfig.json kcminputrc kxkbrc kdeglobals plasmarc plasma-localerc; do
+	[ -f "$src/$f" ] || continue
+	sudo -u plasmalogin cmp -s "$dest/$f" - < "$src/$f" || sudo -u plasmalogin tee "$dest/$f" < "$src/$f" >/dev/null
+done

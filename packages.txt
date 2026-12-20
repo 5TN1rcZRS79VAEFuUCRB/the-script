@@ -1,32 +1,35 @@
 # Packages installed by install.sh from the official Arch repos.
 # Blank lines and # comments are ignored.
 
-# --- desktop: MangoWC (compositor) + Noctalia (bar, launcher, notifications, lock screen) ---
-mangowm                   # the compositor: tiling, Alt+Tab switcher (config: ~/.config/mango/config.conf)
-noctalia                  # the shell: bar, launcher (tap Super), notifications, control center, lock screen, polkit
-greetd                    # the login manager
-noctalia-greeter          # its login screen, in Noctalia's look
-xdg-desktop-portal-wlr    # screen sharing (Discord, OBS) and screenshots
-xdg-desktop-portal-gtk    # file pickers, dark mode for apps
-wlr-randr                 # the-script-mango reads the monitors' modes with it
-xorg-xrdb                 # X11 apps (games, Steam) get the display scale as a DPI
-grim                      # screenshot
-slurp                     # screenshot: pick a region
-brightnessctl             # laptop brightness keys
-upower                    # battery in the bar
-power-profiles-daemon     # power modes in the control center
-bluez                     # Bluetooth (in the control center)
+# --- desktop: KDE Plasma ---
+plasma-desktop            # the desktop: taskbar, search (tap Super), notifications, lock screen
+plasma-workspace
+kwin                      # its window manager
+plasma-login-manager      # the login screen
+systemsettings
+kscreen                   # monitors (kscreen-doctor)
+plasma-nm                 # network in the tray
+plasma-pa                 # volume in the tray
+powerdevil                # screen off, brightness keys, power modes
+power-profiles-daemon
+upower                    # battery in the tray
+bluedevil                 # Bluetooth
+bluez
 bluez-utils
-foot                      # terminal (Super+Enter)
-nautilus                  # files (Super+E)
-gnome-text-editor         # text editor
-loupe                     # image viewer
+brightnessctl
+xdg-desktop-portal-kde    # screen sharing (Discord, OBS), file pickers
+xdg-desktop-portal-gtk
+xorg-xrdb                 # X11 apps (games, Steam) get the display scale as a DPI
+breeze-gtk                # GTK apps in Plasma's look
+kde-gtk-config
+konsole                   # terminal (Super+Enter)
+dolphin                   # files (Super+E)
+kate                      # text editor
+gwenview                  # image viewer
+spectacle                 # screenshots
 adwaita-icon-theme
-adwaita-cursors
+adwaita-cursors           # the black cursor
 adwaita-fonts
-adw-gtk-theme             # GTK 3 apps in libadwaita's look, so they take the wallpaper's colors
-qt6ct                     # Qt 6 apps take the wallpaper's colors
-qt5ct                     # the same for Qt 5 apps
 wl-clipboard              # wl-copy/wl-paste: Claude Code's Ctrl+V
 git
 
@@ -80,5 +83,5 @@ syncthing        # keeps the KeePassXC database in sync between machines
 anki             # flashcards
 mpv              # video player; also plays the audio and video on Anki cards
 proton-vpn-gtk-app
-gnome-keyring    # Secret Service (D-Bus activated) where Proton VPN keeps its login
+gnome-keyring    # Secret Service where Brave, Element and Proton VPN keep their keys (KWallet is off)
 
